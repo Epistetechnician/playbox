@@ -20,6 +20,7 @@ pub mod limits;
 mod link;
 pub mod manifest;
 mod op_error;
+pub mod pq_transport;
 pub mod review;
 pub mod revoke;
 pub mod roomsync;
