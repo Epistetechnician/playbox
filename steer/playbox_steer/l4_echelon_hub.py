@@ -421,6 +421,46 @@ class KVSpokeEncoder(nn.Module):
         return torch.cat(outs, dim=-1)
 
 
+class _OrthogonalResidualAdapter(nn.Module):
+    """Expandable (+delta_r) continual bank strictly projected onto (I - Q_anchor Q_anchor^T)."""
+
+    def __init__(self, d_in_hom: int, d_out: int, delta_r: int, Q_anchor: torch.Tensor) -> None:
+        super().__init__()
+        self.d_in_hom = d_in_hom
+        self.delta_r = delta_r
+        self.register_buffer("Q_anchor", Q_anchor.float().clone())
+        self.lin_down = nn.Linear(d_in_hom, delta_r, bias=False)
+        self.lin_up = nn.Linear(delta_r, d_out, bias=False)
+        self.mlp_down = nn.Linear(d_in_hom, delta_r, bias=False)
+        self.mlp_up = nn.Linear(delta_r, d_out, bias=False)
+        nn.init.zeros_(self.lin_up.weight)
+        nn.init.zeros_(self.mlp_up.weight)
+
+    def project_orth(self, z_g: torch.Tensor) -> torch.Tensor:
+        ones = torch.ones(*z_g.shape[:-1], 1, device=z_g.device, dtype=z_g.dtype)
+        z_hom = torch.cat([z_g, ones], dim=-1)
+        Q = self.Q_anchor
+        if Q.numel() == 0:
+            return z_hom
+        # Double-Gram-Schmidt projection in FP32 for <1e-7 anchor leak
+        u = z_hom - (z_hom @ Q) @ Q.T
+        u = u - (u @ Q) @ Q.T
+        return u
+
+    def forward(self, z_g: torch.Tensor) -> torch.Tensor:
+        u = self.project_orth(z_g)
+        return self.lin_up(self.lin_down(u)) + self.mlp_up(F.gelu(self.mlp_down(u)))
+
+    def max_anchor_leak(self) -> float:
+        Q = self.Q_anchor
+        if Q.numel() == 0:
+            return 0.0
+        Qd = Q.double()
+        leak_lin = float((self.lin_down.weight.detach().double() @ Qd).norm().item())
+        leak_mlp = float((self.mlp_down.weight.detach().double() @ Qd).norm().item())
+        return max(leak_lin, leak_mlp)
+
+
 class KVSpokeDecoder(nn.Module):
     """Maps shared hub latent [B, T, k_hub] -> a model's (K, V) cache ([B, L, T, kd], [B, L, T, kd])."""
 
@@ -437,11 +477,22 @@ class KVSpokeDecoder(nn.Module):
         self.groups = _layer_groups(n_layers, n_groups)
 
         self.res_blocks = nn.ModuleList()
+        self.orth_banks = nn.ModuleList([nn.ModuleList() for _ in range(n_groups)])
         for g, (lo, hi) in enumerate(self.groups):
             d_out = (hi - lo) * 2 * kv_dim
             self.register_buffer(f"W{g}", torch.zeros(self.d_group, d_out))
             self.register_buffer(f"b{g}", torch.zeros(d_out))
             self.res_blocks.append(_ResidualMLP(self.d_group, d_out, hidden=hidden))
+
+    def add_orthogonal_bank(self, Q_anchors: list[torch.Tensor], delta_r: int = 64) -> list[_OrthogonalResidualAdapter]:
+        added: list[_OrthogonalResidualAdapter] = []
+        dev = getattr(self, "W0").device
+        for g, (lo, hi) in enumerate(self.groups):
+            d_out = (hi - lo) * 2 * self.kv_dim
+            adapter = _OrthogonalResidualAdapter(self.d_group + 1, d_out, delta_r=delta_r, Q_anchor=Q_anchors[g]).to(dev)
+            self.orth_banks[g].append(adapter)
+            added.append(adapter)
+        return added
 
     def forward(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         ks, vs = [], []
@@ -449,6 +500,8 @@ class KVSpokeDecoder(nn.Module):
         for g, (lo, hi) in enumerate(self.groups):
             zg = zf[:, :, g * self.d_group:(g + 1) * self.d_group]
             flat = zg @ getattr(self, f"W{g}") + getattr(self, f"b{g}") + self.res_blocks[g](zg)
+            for bank in self.orth_banks[g]:
+                flat = flat + bank(zg)
             kg, vg = _unflatten_kv_group(flat, lo, hi, self.kv_dim)
             ks.append(kg)
             vs.append(vg)
@@ -718,10 +771,12 @@ def continual_adapt_spoke(
     task_a_anchors: tuple[torch.Tensor, torch.Tensor],
     task_b_caches: tuple[torch.Tensor, torch.Tensor],
     k_rep: int | None = None,
-    mode: Literal["nullspace", "unconstrained", "saturated_q"] = "nullspace",
+    mode: Literal["nullspace", "expandable_nullspace", "unconstrained", "saturated_q"] = "nullspace",
     steps: int = 25,
     lr: float = 3e-2,
     rank: int = 16,
+    delta_r: int = 64,
+    anchor_tail_damp: float = 8.0,
     key_weight: float = 2.0,
     gate: DualAnytimeGate | None = None,
     unconstrained_task_b_gain: float | None = None,
@@ -758,6 +813,102 @@ def continual_adapt_spoke(
                 key_weight=key_weight, gate=gate, unconstrained_task_b_gain=1.0,
             )
             unconstrained_task_b_gain = max(rec_tmp.task_b_gain, 1e-6)
+
+    d_g = dec.d_group
+    if mode == "expandable_nullspace":
+        # Allocate +delta_r orthogonal residual bank projected strictly onto (I - Q_anchor Q_anchor^T)
+        # in homogeneous coordinates [z_g, 1] so Task-A affine span stays invariant while Task-B
+        # captures both affine mean shifts and nonlinear residual structure.
+        Q_hom_list: list[torch.Tensor] = []
+        k_hom = k_rep if k_rep is not None else max(4, min(delta_r // 2, int(0.20 * (d_g + 1))))
+        with torch.no_grad():
+            base_bk, base_bv = dec(z_b)
+            for g in range(dec.n_groups):
+                zg_a = z_a[:, :, g * d_g:(g + 1) * d_g].float()
+                ones_a = torch.ones(*zg_a.shape[:-1], 1, device=zg_a.device, dtype=torch.float32)
+                zh_a = torch.cat([zg_a, ones_a], dim=-1)
+                Q_hom = extract_orthonormal_basis(zh_a, k_rep=k_hom)
+                Q_hom_list.append(Q_hom)
+
+        added_banks = dec.add_orthogonal_bank(Q_hom_list, delta_r=delta_r)
+
+        # Closed-form anchor-damped SVD rank-delta_r warm-start on orthogonalized Task-B residuals
+        with torch.no_grad():
+            for g, (lo, hi) in enumerate(dec.groups):
+                bank = added_banks[g]
+                zg_a = z_a[:, :, g * d_g:(g + 1) * d_g].float()
+                zg_b = z_b[:, :, g * d_g:(g + 1) * d_g].float()
+                ua = bank.project_orth(zg_a).reshape(-1, d_g + 1).double().cpu()
+                ub = bank.project_orth(zg_b).reshape(-1, d_g + 1).double().cpu()
+                tgt_flat = _flatten_kv_group(bk, bv, lo, hi).float()
+                base_flat = _flatten_kv_group(base_bk, base_bv, lo, hi).float()
+                res_b = (tgt_flat - base_flat).reshape(-1, tgt_flat.shape[-1]).double().cpu()
+
+                gram = ub.T @ ub + anchor_tail_damp * (ua.T @ ua)
+                lam = 1e-2 * gram.diagonal().mean().clamp_min(1e-6)
+                W_full = torch.linalg.solve(gram + lam * torch.eye(d_g + 1, dtype=torch.float64), ub.T @ res_b)
+                # Factor W_full ([d_g+1, d_out]) into rank-delta_r (lin_down, lin_up)
+                U_w, S_w, Vh_w = torch.linalg.svd(W_full, full_matrices=False)
+                r_take = min(delta_r, S_w.shape[0])
+                s_sqrt = S_w[:r_take].sqrt()
+                # Project U_w strictly into nullspace of Q_anchor in FP64 so ||lin_down @ Q||_F < 1e-7
+                Qd = bank.Q_anchor.double().cpu()
+                U_take = U_w[:, :r_take]
+                if Qd.numel() > 0:
+                    U_take = U_take - Qd @ (Qd.T @ U_take)
+                    U_take = U_take - Qd @ (Qd.T @ U_take)
+                bank.lin_down.weight.zero_()
+                bank.lin_up.weight.zero_()
+                bank.lin_down.weight[:r_take].copy_((U_take * s_sqrt.unsqueeze(0)).T.float().to(zg_b.device))
+                bank.lin_up.weight[:, :r_take].copy_((Vh_w[:r_take, :].T * s_sqrt.unsqueeze(0)).float().to(zg_b.device))
+                if Qd.numel() > 0:
+                    md = bank.mlp_down.weight.data.double().cpu()
+                    md = md - (md @ Qd) @ Qd.T
+                    md = md - (md @ Qd) @ Qd.T
+                    bank.mlp_down.weight.data.copy_(md.float().to(zg_b.device))
+
+        adapt_params = [
+            p
+            for bank in added_banks
+            for p in (bank.mlp_down.weight, bank.mlp_up.weight)
+        ]
+        bank_replay_bases = {id(bank.mlp_down.weight): bank.Q_anchor for bank in added_banks}
+        opt = BiOrthNullSpaceOptimizer(
+            adapt_params, lr=lr * 0.25, rank=min(rank, delta_r), weight_decay=0.0, replay_bases=bank_replay_bases
+        )
+        for _ in range(steps):
+            opt.zero_grad()
+            pk_b, pv_b = dec(z_b)
+            pk_a_cur, pv_a_cur = dec(z_a)
+            loss_b = _kv_loss(pk_b, pv_b, bk, bv) + anchor_tail_damp * _kv_loss(pk_a_cur, pv_a_cur, ref_ak, ref_av)
+            loss_b.backward()
+            opt.step()
+
+        with torch.no_grad():
+            for bank in added_banks:
+                Qd = bank.Q_anchor.double()
+                if Qd.numel() > 0:
+                    md = bank.mlp_down.weight.data.double()
+                    md = md - (md @ Qd) @ Qd.T
+                    bank.mlp_down.weight.data.copy_(md.float())
+            pk_a, pv_a = dec(z_a)
+            task_a_after = float(_kv_loss(pk_a, pv_a, ak, av).item())
+            replay_kl = _proxy_kl_from_kv(pk_a, pv_a, ref_ak, ref_av, proj_head)
+            task_b_after = float(_kv_loss(*dec(z_b), bk, bv).item())
+            task_b_gain = max(0.0, task_b_before - task_b_after)
+            max_leak = max(bank.max_anchor_leak() for bank in added_banks)
+
+        plasticity_ratio = task_b_gain / max(unconstrained_task_b_gain or 1e-6, 1e-6)
+        return gate.evaluate(
+            replay_kl=replay_kl,
+            plasticity_ratio=plasticity_ratio,
+            max_orth_leak=max_leak,
+            skipped_nonfinite=opt.skipped_nonfinite_steps,
+            task_a_loss_before=task_a_before,
+            task_a_loss_after=task_a_after,
+            task_b_gain=task_b_gain,
+            unconstrained_task_b_gain=float(unconstrained_task_b_gain or 0.0),
+        )
 
     # Build orthonormal basis Q per group on z_a (for w_in) and gelu(w_in(z_a)) (for w_out)
     replay_bases: dict[int, torch.Tensor] = {}

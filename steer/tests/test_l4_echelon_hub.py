@@ -230,6 +230,20 @@ def test_continual_adapt_dual_anytime_gate():
     assert rec_ns.plasticity_ratio >= 0.85
     assert rec_ns.skipped_nonfinite == 0
 
+    # 4. Expandable Orthogonal Residual Bank (+delta_r=64 at k_hub=512) -> KEEP even under affine Task-B shift
+    hub_512 = UniversalKVHub(k_hub=512, n_groups=4, hidden=128)
+    hub_512.fit_ridge_spokes({"fam_a": calib_a, "fam_b": calib_b}, ridge_lam=1e-2)
+    task_b_shifted = (task_b_a[0] + 0.35, task_b_a[1] - 0.25)
+    rec_exp = continual_adapt_spoke(
+        hub_512, "fam_a", task_a_a, task_b_shifted,
+        mode="expandable_nullspace", delta_r=64, steps=20, lr=3e-2, gate=gate,
+    )
+    assert rec_exp.promoted and rec_exp.verdict == "KEEP", f"got {rec_exp}"
+    assert rec_exp.max_orth_leak < 1e-6
+    assert rec_exp.replay_kl <= 0.02
+    assert rec_exp.plasticity_ratio >= 0.85
+    assert rec_exp.skipped_nonfinite == 0
+
 
 # ---------------------------------------------------------------------------
 # Gate 4: Closed-Model Transceiver Sidecar & Security Guards

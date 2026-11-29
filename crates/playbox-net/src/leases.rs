@@ -113,6 +113,21 @@ pub struct AdvanceOutcome {
     pub closed: Option<ClosedSpace>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ObligationNode {
+    pub scope: String,
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    #[serde(default)]
+    pub is_target: bool,
+    #[serde(default = "default_target_weight_bps")]
+    pub weight_bps: u32,
+}
+
+fn default_target_weight_bps() -> u32 {
+    10_000
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Saved {
     #[serde(default)]
@@ -124,6 +139,8 @@ struct Saved {
     #[serde(default)]
     history: VecDeque<WorkLease>,
     #[serde(default)]
+    dag: BTreeMap<String, ObligationNode>,
+    #[serde(default)]
     seq: u64,
 }
 
@@ -133,6 +150,7 @@ struct Inner {
     active: BTreeMap<String, WorkLease>,
     closed: BTreeMap<String, ClosedSpace>,
     history: VecDeque<WorkLease>,
+    dag: BTreeMap<String, ObligationNode>,
     seq: u64,
     path: Option<PathBuf>,
 }
@@ -220,6 +238,7 @@ impl LeaseBook {
                     inner.active = saved.active;
                     inner.closed = saved.closed;
                     inner.history = saved.history;
+                    inner.dag = saved.dag;
                     inner.seq = saved.seq;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -238,6 +257,7 @@ impl LeaseBook {
             active: inner.active.clone(),
             closed: inner.closed.clone(),
             history: inner.history.clone(),
+            dag: inner.dag.clone(),
             seq: inner.seq,
         };
         let result = serde_json::to_vec_pretty(&saved)
@@ -841,11 +861,168 @@ impl LeaseBook {
         Ok(None)
     }
 
+    /// Register or replace the objective obligation dependency DAG used for cold-start VoI.
+    ///
+    /// Rejects self-loops and directed cycles so agents cannot inflate centrality via cyclic
+    /// subgoal declarations.
+    pub fn register_obligation_dag(&self, nodes: Vec<ObligationNode>) -> Result<Value, String> {
+        let mut dag: BTreeMap<String, ObligationNode> = BTreeMap::new();
+        for raw in nodes {
+            let scope = normalize_scope(&raw.scope)?;
+            let mut deps = Vec::with_capacity(raw.depends_on.len());
+            for d in &raw.depends_on {
+                let dn = normalize_scope(d)?;
+                if dn == scope {
+                    return Err(format!("obligation {scope:?} cannot depend on itself"));
+                }
+                if !deps.contains(&dn) {
+                    deps.push(dn);
+                }
+            }
+            dag.insert(
+                scope.clone(),
+                ObligationNode {
+                    scope,
+                    depends_on: deps,
+                    is_target: raw.is_target,
+                    weight_bps: raw.weight_bps.clamp(1, 10_000),
+                },
+            );
+        }
+
+        // Cycle check via 3-color DFS (0 = unvisited, 1 = visiting, 2 = done)
+        let mut color: BTreeMap<String, u8> = BTreeMap::new();
+        fn has_cycle(
+            u: &str,
+            dag: &BTreeMap<String, ObligationNode>,
+            color: &mut BTreeMap<String, u8>,
+        ) -> Option<String> {
+            color.insert(u.to_string(), 1);
+            if let Some(node) = dag.get(u) {
+                for dep in &node.depends_on {
+                    match color.get(dep.as_str()).copied().unwrap_or(0) {
+                        1 => return Some(format!("{u} -> {dep}")),
+                        0 => {
+                            if let Some(c) = has_cycle(dep, dag, color) {
+                                return Some(c);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            color.insert(u.to_string(), 2);
+            None
+        }
+        for k in dag.keys() {
+            if color.get(k.as_str()).copied().unwrap_or(0) == 0 {
+                if let Some(cyc) = has_cycle(k, &dag, &mut color) {
+                    return Err(format!("obligation DAG contains cycle ({cyc})"));
+                }
+            }
+        }
+
+        let mut inner = self.inner.lock_recover();
+        let target_count = dag.values().filter(|n| n.is_target).count();
+        let node_count = dag.len();
+        inner.dag = dag;
+        Self::save(&inner);
+        Ok(json!({
+            "nodes": node_count,
+            "targets": target_count,
+        }))
+    }
+
+    fn is_scope_proved(inner: &Inner, scope: &str) -> bool {
+        inner
+            .closed
+            .get(scope)
+            .map(|cs| cs.verdict == "proved")
+            .unwrap_or(false)
+            || inner
+                .history
+                .iter()
+                .any(|h| h.scope == scope && h.status == LeaseStatus::Completed)
+    }
+
+    /// Compute objective DAG bottleneck gain in `[0, 10_000]` bps when an obligation DAG is loaded.
+    ///
+    /// Returns `Some((dag_gain_bps, unlocked_targets, unproved_direct_deps))` when `inner.dag` is
+    /// non-empty, or `None` when the room has no registered DAG (falling back to caller estimate).
+    fn compute_dag_gain_bps(inner: &Inner, scope: &str) -> Option<(u32, usize, usize)> {
+        if inner.dag.is_empty() {
+            return None;
+        }
+        let Some(node) = inner.dag.get(scope) else {
+            return Some((0, 0, 0));
+        };
+        let unproved_direct_deps = node
+            .depends_on
+            .iter()
+            .filter(|d| !Self::is_scope_proved(inner, d))
+            .count();
+
+        let open_targets: Vec<&ObligationNode> = inner
+            .dag
+            .values()
+            .filter(|n| n.is_target && !Self::is_scope_proved(inner, &n.scope))
+            .collect();
+        if open_targets.is_empty() {
+            return Some((0, 0, unproved_direct_deps));
+        }
+
+        let total_target_weight: f64 = open_targets
+            .iter()
+            .map(|t| t.weight_bps.max(1) as f64)
+            .sum();
+
+        let mut weighted_unlock = 0.0f64;
+        let mut unlocked_targets = 0usize;
+
+        for target in &open_targets {
+            // Collect transitive unproved obligation cone of `target`
+            let mut cone: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+            let mut stack = vec![target.scope.clone()];
+            while let Some(cur) = stack.pop() {
+                if Self::is_scope_proved(inner, &cur) || !cone.insert(cur.clone()) {
+                    continue;
+                }
+                if let Some(cn) = inner.dag.get(&cur) {
+                    for dep in &cn.depends_on {
+                        if !Self::is_scope_proved(inner, dep) {
+                            stack.push(dep.clone());
+                        }
+                    }
+                }
+            }
+            if !cone.contains(scope) {
+                continue;
+            }
+            unlocked_targets += 1;
+            // Exclude composite target shell from denominator when it still has open sub-obligations
+            let actionable_denom = if cone.len() > 1 && target.scope != scope {
+                (cone.len() - 1) as f64
+            } else {
+                cone.len().max(1) as f64
+            };
+            weighted_unlock += (target.weight_bps.max(1) as f64) / actionable_denom;
+        }
+
+        if unlocked_targets == 0 {
+            return Some((0, 0, unproved_direct_deps));
+        }
+
+        let readiness = 1.0 / (1.0 + unproved_direct_deps as f64);
+        let raw_bps = (weighted_unlock / total_target_weight) * 10_000.0 * readiness;
+        let bps = (raw_bps.round() as u32).clamp(1, 10_000);
+        Some((bps, unlocked_targets, unproved_direct_deps))
+    }
+
     /// Compute Value-of-Information (VoI) branch leverage score for a candidate subproblem.
     ///
-    /// Combines expected gain with empirical subtree survival (penalizing sterile namespaces
-    /// where sibling branches keep hitting `dead_end`/`disproved`/`exhausted`), verified
-    /// upstream lineage citations, and active sibling contention.
+    /// When an objective obligation DAG is registered via [`Self::register_obligation_dag`],
+    /// `expected_gain_bps` is overridden by objective DAG bottleneck centrality so disconnected
+    /// "toy" branches score `0` on cold start even before empirical dead-ends accumulate.
     pub fn score_scope(
         &self,
         scope: &str,
@@ -941,14 +1118,24 @@ impl LeaseBook {
             }
         }
         let lineage_boost = 1.0 + (0.25 * verified_citations as f64).min(1.0);
-        let base_gain = (expected_gain_bps.clamp(1, 10_000) as f64) / 10_000.0;
+        let dag_info = Self::compute_dag_gain_bps(inner, scope);
+        let (effective_gain_bps, dag_backed, unlocked_targets, unproved_direct_deps) =
+            match dag_info {
+                Some((dag_bps, targets, blockers)) => (dag_bps, true, targets, blockers),
+                None => (expected_gain_bps.clamp(1, 10_000), false, 0usize, 0usize),
+            };
+        let base_gain = (effective_gain_bps as f64) / 10_000.0;
         let voi_score = base_gain * subtree_survival * lineage_boost * contention_discount;
         let voi_micro = (voi_score * 1_000_000.0).round() as u64;
 
         json!({
             "scope": scope,
             "prefix": prefix,
-            "eligible": true,
+            "eligible": effective_gain_bps > 0,
+            "dag_backed": dag_backed,
+            "effective_gain_bps": effective_gain_bps,
+            "unlocked_targets": unlocked_targets,
+            "unproved_direct_deps": unproved_direct_deps,
             "subtree_wins": wins,
             "subtree_dead_ends": dead_ends,
             "active_siblings": active_siblings,
@@ -961,7 +1148,7 @@ impl LeaseBook {
         })
     }
 
-    /// Snapshot of current frontier, active leases, closed spaces, subtree VoI telemetry, and optional history.
+    /// Snapshot of current frontier, active leases, closed spaces, subtree/DAG VoI telemetry, and optional history.
     pub fn snapshot(&self, include_inactive: bool, now_ms: u64) -> Value {
         let mut inner = self.inner.lock_recover();
         let swept = Self::sweep_expired(&mut inner, now_ms);
@@ -985,15 +1172,34 @@ impl LeaseBook {
                 )
             })
             .collect();
+        let dag_voi: BTreeMap<String, Value> = inner
+            .dag
+            .keys()
+            .map(|scope| {
+                let (bps, unlocked, blockers) =
+                    Self::compute_dag_gain_bps(&inner, scope).unwrap_or((0, 0, 0));
+                (
+                    scope.clone(),
+                    json!({
+                        "dag_gain_bps": bps,
+                        "unlocked_targets": unlocked,
+                        "unproved_direct_deps": blockers,
+                        "proved": Self::is_scope_proved(&inner, scope),
+                    }),
+                )
+            })
+            .collect();
         let mut out = json!({
             "frontier": inner.frontier,
             "active": active,
             "closed": closed,
             "subtree_voi": subtree_voi,
+            "dag_voi": dag_voi,
             "counts": {
                 "active": active.len(),
                 "closed": closed.len(),
                 "history": inner.history.len(),
+                "dag_nodes": inner.dag.len(),
             }
         });
         if include_inactive {
@@ -1261,5 +1467,110 @@ mod tests {
                 .unwrap(),
             4
         );
+    }
+
+    #[test]
+    fn objective_dag_voi_kills_disconnected_branches_on_cold_start_and_tracks_unlocking() {
+        let book = LeaseBook::open(None).unwrap();
+        // Cycle must be rejected.
+        let cyc = book.register_obligation_dag(vec![
+            ObligationNode {
+                scope: "lemma/a".into(),
+                depends_on: vec!["lemma/b".into()],
+                is_target: false,
+                weight_bps: 10_000,
+            },
+            ObligationNode {
+                scope: "lemma/b".into(),
+                depends_on: vec!["lemma/a".into()],
+                is_target: true,
+                weight_bps: 10_000,
+            },
+        ]);
+        assert!(cyc.is_err());
+
+        // Real obligation DAG: target `thm/circuit-lower-bound` depends on `lemma/bridge`,
+        // which depends on `lemma/step-1` and `lemma/step-2`. `toy/note-2` is a disconnected valid lemma.
+        book.register_obligation_dag(vec![
+            ObligationNode {
+                scope: "thm/circuit-lower-bound".into(),
+                depends_on: vec!["lemma/bridge".into()],
+                is_target: true,
+                weight_bps: 10_000,
+            },
+            ObligationNode {
+                scope: "lemma/bridge".into(),
+                depends_on: vec!["lemma/step-1".into(), "lemma/step-2".into()],
+                is_target: false,
+                weight_bps: 10_000,
+            },
+            ObligationNode {
+                scope: "lemma/step-1".into(),
+                depends_on: vec![],
+                is_target: false,
+                weight_bps: 10_000,
+            },
+            ObligationNode {
+                scope: "lemma/step-2".into(),
+                depends_on: vec![],
+                is_target: false,
+                weight_bps: 10_000,
+            },
+            ObligationNode {
+                scope: "toy/note-2".into(),
+                depends_on: vec![],
+                is_target: false,
+                weight_bps: 10_000,
+            },
+        ])
+        .unwrap();
+
+        // Cold start (zero dead ends yet!): `toy/note-2` tries to self-report 10_000 bps -> gets 0!
+        let toy = book.score_scope("toy/note-2", &[], 10_000, 1_000);
+        assert!(toy["dag_backed"].as_bool().unwrap());
+        assert_eq!(toy["effective_gain_bps"].as_u64().unwrap(), 0);
+        assert_eq!(toy["voi_micro"].as_u64().unwrap(), 0);
+        assert!(!toy["eligible"].as_bool().unwrap());
+
+        // Leaf `lemma/step-1` (0 blockers, ready=1.0) outranks blocked `lemma/bridge` (2 blockers, ready=1/3).
+        let step1 = book.score_scope("lemma/step-1", &[], 1_000, 1_000);
+        let bridge_blocked = book.score_scope("lemma/bridge", &[], 10_000, 1_000);
+        assert_eq!(step1["effective_gain_bps"].as_u64().unwrap(), 3_333);
+        assert_eq!(
+            bridge_blocked["effective_gain_bps"].as_u64().unwrap(),
+            1_111
+        );
+        assert!(
+            step1["voi_micro"].as_u64().unwrap() > bridge_blocked["voi_micro"].as_u64().unwrap()
+        );
+
+        // Once step-1 and step-2 are proved, `lemma/bridge` becomes 100% ready sole bottleneck (10,000 bps).
+        book.close_space(
+            "alice",
+            "lemma/step-1",
+            "proved",
+            "Lean QED",
+            Some("f1"),
+            2_000,
+        )
+        .unwrap();
+        book.close_space(
+            "bob",
+            "lemma/step-2",
+            "proved",
+            "Lean QED",
+            Some("f1"),
+            2_100,
+        )
+        .unwrap();
+        let bridge_ready = book.score_scope(
+            "lemma/bridge",
+            &["lemma/step-1".into(), "lemma/step-2".into()],
+            5_000,
+            3_000,
+        );
+        assert_eq!(bridge_ready["effective_gain_bps"].as_u64().unwrap(), 10_000);
+        assert_eq!(bridge_ready["unproved_direct_deps"].as_u64().unwrap(), 0);
+        assert_eq!(bridge_ready["voi_micro"].as_u64().unwrap(), 1_500_000);
     }
 }

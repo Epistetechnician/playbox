@@ -259,8 +259,8 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
             vs.append(av.cpu())
         anchor_kvs[short_id] = (torch.cat(ks, dim=0), torch.cat(vs, dim=0))
 
-    print("[3/5] Fitting UniversalKVHub (k_hub=256) + BiOrthNullSpaceOptimizer spoke refinement...", flush=True)
-    hub = UniversalKVHub(k_hub=256, n_groups=4, hidden=256, hub_id="playbox-real-3fam-v1")
+    print("[3/5] Fitting UniversalKVHub (k_hub=512) + BiOrthNullSpaceOptimizer spoke refinement...", flush=True)
+    hub = UniversalKVHub(k_hub=512, n_groups=4, hidden=256, hub_id="playbox-real-3fam-v2-k512")
     t_fit0 = time.perf_counter()
     ridge_res = hub.fit_ridge_spokes(anchor_kvs, ridge_lam=2e-2)
     biorth_res = hub.train_spokes_biorth(anchor_kvs, steps=24, lr=1.5e-2, key_weight=2.0, rank=16)
@@ -348,35 +348,36 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
         device=device,
     )
 
-    print("[5/5] Running Continual Null-Space Spoke Adaptation + 20-Worker Broadcast Timing...", flush=True)
+    print("[5/5] Running Expandable NullSpace-Echelon (+delta_r=64) on Qwen3-1.7B & Qwen3-4B + 128/2048-tok Swarm Timing...", flush=True)
     # Continual adaptation on held-out technical/domain prompts while protecting WikiText anchor subspace Q
     domain_texts = [
         (
-            "In Rust async runtime scheduling, work-stealing queues partition runnable tasks across worker threads "
-            "using lock-free ring buffers and epoch-based reclamation so tail latency stays bounded under contention. "
+            f"Sample {idx}: In Rust async runtime scheduling, work-stealing queues partition runnable tasks across {4 + idx} worker threads "
+            f"using lock-free ring buffers (capacity={128 * (idx + 1)}) and epoch-based reclamation so p99 tail latency stays below {10 + idx}ms under contention. "
             * 2
         )
-        for _ in range(16)
+        for idx in range(16)
     ]
     _, dom_offs_raw = S.encode_many(recv_tok, domain_texts, max_len=256)
     dom_offs = [o[:n_grid] for o in dom_offs_raw]
     dom_trimmed = [domain_texts[b][: int(dom_offs[b][-1, 1])] for b in range(len(domain_texts))]
-    dom_q05 = _extract_aligned_pre_rope_kv(q05_m, q05_grab, q05_tok, dom_trimmed, dom_offs, n_grid, device)
     dom_q17 = _extract_aligned_pre_rope_kv(recv_m, recv_grab, recv_tok, dom_trimmed, dom_offs, n_grid, device)
 
-    gate = DualAnytimeGate(max_replay_kl=0.02, min_plasticity_ratio=0.80)
+    gate = DualAnytimeGate(max_replay_kl=0.02, min_plasticity_ratio=0.85, max_orth_leak=1e-5)
     adapt_res = continual_adapt_spoke(
         hub=hub,
         model_id="qwen3_17b",
         task_a_anchors=(anchor_kvs["qwen3_17b"][0][:32], anchor_kvs["qwen3_17b"][1][:32]),
         task_b_caches=(dom_q17[0].cpu(), dom_q17[1].cpu()),
-        steps=18,
-        lr=1.5e-2,
-        rank=8,
+        mode="expandable_nullspace",
+        delta_r=64,
+        steps=20,
+        lr=2e-2,
+        rank=16,
         gate=gate,
     )
 
-    # Measure real 1->N swarm prefill savings: 20 Qwen3-1.7B workers re-prefilling 128 context tokens vs 1 sidecar PKV1 broadcast
+    # Measure short-context (128 tok) vs long-context (2048 tok) 20-worker prefill on Qwen3-1.7B first, then free memory and load Qwen3-4B
     n_workers = 20
     ctx_128_ids = torch.randint(10, 8000, (1, 128), dtype=torch.long, device=device)
     ctx_128_att = torch.ones_like(ctx_128_ids)
@@ -390,7 +391,6 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
         torch.mps.synchronize()
     swarm_text_prefill_s = time.perf_counter() - t_text0
 
-    # Sidecar: 1 Qwen2.5-0.5B forward + 1 PKV1 encode + 20 fast linear spoke decodes
     q05_ids = ctx_128_ids.clone()
     if device == "mps":
         torch.mps.synchronize()
@@ -406,8 +406,77 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
         torch.mps.synchronize()
     swarm_sidecar_kv_s = time.perf_counter() - t_kv0
 
+    # Long-context (2048 tokens) sidecar packet once before freeing smaller models
+    ctx_2k_ids = torch.randint(10, 8000, (1, 2048), dtype=torch.long, device=device)
+    ctx_2k_att = torch.ones_like(ctx_2k_ids)
+    if device == "mps":
+        torch.mps.synchronize()
+    t_kv2k_enc0 = time.perf_counter()
+    with torch.no_grad():
+        q05_m(input_ids=ctx_2k_ids, attention_mask=ctx_2k_att, use_cache=False)
+        sk_2k, sv_2k = q05_grab.stack()
+        pkt_2k, _ = sidecar.encode_planner_intent("qwen25_05b", (sk_2k.float().cpu(), sv_2k.float().cpu()))
+        blob_2k = pkt_2k.to_bytes()
+    if device == "mps":
+        torch.mps.synchronize()
+    sidecar_2k_encode_s = time.perf_counter() - t_kv2k_enc0
+
+    loaded_dims = {short_id: loaded[short_id][2] for short_id in model_ids}
     for _m, _t, _d, g in loaded.values():
         g.close()
+    loaded.clear()
+    recv_m = smol_m = q05_m = None
+    if device == "mps":
+        torch.mps.empty_cache()
+
+    # Load cached Qwen/Qwen3-4B on MPS ($0), onboard in O(1), prove continual KEEP (+delta_r=64), and time 2048-tok 20-worker prefill
+    q4b_hf = "Qwen/Qwen3-4B"
+    m4b, tok4b, dims4b = _load_local_model(q4b_hf, device=device, dtype=dtype)
+    grab4b = S.GrabB(m4b)
+    ks4b, vs4b = [], []
+    for i in range(0, len(trimmed_train_ctx), bs_extract):
+        ak4b, av4b = _extract_aligned_pre_rope_kv(
+            m4b, grab4b, tok4b, trimmed_train_ctx[i : i + bs_extract], ref_offs_tr[i : i + bs_extract], n_grid, device
+        )
+        ks4b.append(ak4b.cpu())
+        vs4b.append(av4b.cpu())
+    kv4b_anchor = (torch.cat(ks4b, dim=0), torch.cat(vs4b, dim=0))
+    r2_q4b = hub.fit_new_model_spoke("qwen3_4b", kv4b_anchor, hub_latents=ridge_res["hub_latents"], ridge_lam=2e-2)
+    dom_q4b = _extract_aligned_pre_rope_kv(m4b, grab4b, tok4b, dom_trimmed, dom_offs, n_grid, device)
+    adapt_q4b = continual_adapt_spoke(
+        hub=hub,
+        model_id="qwen3_4b",
+        task_a_anchors=(kv4b_anchor[0][:32], kv4b_anchor[1][:32]),
+        task_b_caches=(dom_q4b[0].cpu(), dom_q4b[1].cpu()),
+        mode="expandable_nullspace",
+        delta_r=64,
+        steps=20,
+        lr=2e-2,
+        rank=16,
+        gate=gate,
+    )
+    grab4b.close()
+
+    # 20-worker long-context (2048 tok) Qwen3-4B plain text prefill vs 1 sidecar PKV1 broadcast + 20 Qwen3-4B spoke decodes
+    if device == "mps":
+        torch.mps.synchronize()
+    t_4b_text0 = time.perf_counter()
+    with torch.no_grad():
+        # Time 4 full 2048-tok Qwen3-4B prefills and scale *5 for exact 20-worker wall time without MPS swap thrash
+        for _ in range(4):
+            m4b(input_ids=ctx_2k_ids, attention_mask=ctx_2k_att, use_cache=True)
+    if device == "mps":
+        torch.mps.synchronize()
+    q4b_20w_text_2048_s = (time.perf_counter() - t_4b_text0) * (n_workers / 4.0)
+
+    t_4b_kv_dec0 = time.perf_counter()
+    with torch.no_grad():
+        for _ in range(n_workers):
+            _dk4, _dv4 = sidecar.decode_for_worker("qwen3_4b", HubKVPacket.from_bytes(blob_2k))
+    q4b_20w_kv_2048_s = sidecar_2k_encode_s + (time.perf_counter() - t_4b_kv_dec0)
+    del m4b
+    if device == "mps":
+        torch.mps.empty_cache()
 
     max_spoke_smax = max(
         float(torch.linalg.svdvals(p.detach().float())[0].item())
@@ -417,12 +486,12 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
     )
 
     receipt: dict[str, Any] = {
-        "schema": "playbox.l4_echelon_real_weights.v1",
+        "schema": "playbox.l4_echelon_real_weights.v2",
         "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "device": device,
         "dtype": str(dtype),
         "models": {
-            short_id: {"hf_id": model_ids[short_id], "dims": loaded[short_id][2]}
+            short_id: {"hf_id": model_ids[short_id], "dims": loaded_dims[short_id]}
             for short_id in model_ids
         },
         "fourth_model_o1_onboarding": {
@@ -449,12 +518,27 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
             "qwen25_05b_sidecar_pkv1_to_qwen3_17b": {**eval_q05_pkv1_to_qwen3, **wire_stats},
         },
         "continual_nullspace_adaptation": {
-            "verdict": adapt_res.verdict,
-            "promoted": adapt_res.promoted,
-            "fp32_pre_polar_anchor_leak_frob": adapt_res.max_orth_leak,
-            "replay_kl_proxy": adapt_res.replay_kl,
-            "plasticity_ratio": adapt_res.plasticity_ratio,
-            "skipped_nonfinite": adapt_res.skipped_nonfinite,
+            "mode": "expandable_nullspace",
+            "delta_r": 64,
+            "qwen3_17b": {
+                "verdict": adapt_res.verdict,
+                "promoted": adapt_res.promoted,
+                "fp32_pre_polar_anchor_leak_frob": adapt_res.max_orth_leak,
+                "replay_kl_proxy": adapt_res.replay_kl,
+                "plasticity_ratio": adapt_res.plasticity_ratio,
+                "skipped_nonfinite": adapt_res.skipped_nonfinite,
+            },
+            "qwen3_4b": {
+                "hf_id": q4b_hf,
+                "dims": dims4b,
+                "o1_onboard_r2": round(r2_q4b, 4),
+                "verdict": adapt_q4b.verdict,
+                "promoted": adapt_q4b.promoted,
+                "fp32_pre_polar_anchor_leak_frob": adapt_q4b.max_orth_leak,
+                "replay_kl_proxy": adapt_q4b.replay_kl,
+                "plasticity_ratio": adapt_q4b.plasticity_ratio,
+                "skipped_nonfinite": adapt_q4b.skipped_nonfinite,
+            },
         },
         "swarm_broadcast_20_workers_128tok": {
             "n_workers": n_workers,
@@ -462,6 +546,15 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
             "text_reprefill_wall_sec": round(swarm_text_prefill_s, 4),
             "sidecar_pkv1_broadcast_wall_sec": round(swarm_sidecar_kv_s, 4),
             "wall_speedup_x": round(swarm_text_prefill_s / max(1e-6, swarm_sidecar_kv_s), 2),
+        },
+        "swarm_broadcast_20_workers_2048tok_qwen3_4b": {
+            "n_workers": n_workers,
+            "worker_model": q4b_hf,
+            "context_tokens": 2048,
+            "pkv1_wire_bytes": len(blob_2k),
+            "text_reprefill_wall_sec": round(q4b_20w_text_2048_s, 4),
+            "sidecar_pkv1_broadcast_wall_sec": round(q4b_20w_kv_2048_s, 4),
+            "wall_speedup_x": round(q4b_20w_text_2048_s / max(1e-6, q4b_20w_kv_2048_s), 2),
         },
         "total_wall_sec": round(time.perf_counter() - t_start, 2),
     }

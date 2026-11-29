@@ -590,16 +590,78 @@ def advise(room, props, rev, base, facts):
     return j
 
 
+def extract_lean_obligation_dag(lean_paths, target_names=None):
+    """Extract an objective theorem/lemma dependency DAG from Lean 4 sources.
+
+    Parses `theorem`/`lemma`/`def` declarations, detects open `sorry`/`admit` obligations,
+    and wires `depends_on` edges whenever declaration `A`'s proof/body references `B`.
+    """
+    decl_re = re.compile(r"^\s*(?:private\s+|protected\s+)?(theorem|lemma|def)\s+([A-Za-z0-9_'.]+)", re.M)
+    sorry_re = re.compile(r"\b(sorry|admit)\b")
+    blocks = {}
+    order = []
+    for path in lean_paths:
+        text = open(path, encoding="utf-8").read()
+        ns = ""
+        ns_m = re.search(r"^\s*namespace\s+([A-Za-z0-9_.]+)", text, re.M)
+        if ns_m:
+            ns = ns_m.group(1).strip()
+        matches = list(decl_re.finditer(text))
+        for idx, m in enumerate(matches):
+            kind, short_name = m.group(1), m.group(2)
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+            body = text[m.end():end]
+            full_scope = f"{ns}.{short_name}" if ns else short_name
+            blocks[full_scope] = {"kind": kind, "short": short_name, "body": body, "has_sorry": bool(sorry_re.search(body))}
+            order.append(full_scope)
+
+    short_to_full = {v["short"]: k for k, v in blocks.items()}
+    targets = set(target_names or [])
+    if not targets and order:
+        # Default target: final theorem(s) that are not referenced as helpers by downstream declarations
+        referenced = set()
+        for sc, info in blocks.items():
+            for cand_short, cand_full in short_to_full.items():
+                if cand_full != sc and re.search(rf"\b{re.escape(cand_short)}\b", info["body"]):
+                    referenced.add(cand_full)
+        targets = {sc for sc, info in blocks.items() if info["kind"] in ("theorem", "lemma") and sc not in referenced} or {order[-1]}
+
+    nodes = []
+    for sc in order:
+        info = blocks[sc]
+        deps = []
+        for cand_short, cand_full in short_to_full.items():
+            if cand_full != sc and re.search(rf"\b{re.escape(cand_short)}\b", info["body"]):
+                deps.append(cand_full)
+        nodes.append({
+            "scope": sc,
+            "depends_on": sorted(deps),
+            "is_target": sc in targets or sc.split(".")[-1] in targets,
+            "weight_bps": 10_000,
+            "has_sorry": info["has_sorry"],
+        })
+    return nodes
+
+
 def voi_multiplier(proposal, lease_snap=None):
-    """Value-of-Information branch leverage multiplier from Playbox LeaseBook subtree telemetry."""
+    """Value-of-Information branch leverage multiplier from Playbox LeaseBook DAG + subtree telemetry."""
     if not lease_snap:
         return 1.0
-    slug = re.sub(r"[^a-z0-9]+", "-", (proposal.get("title") or "").lower()).strip("-")[:48] or proposal.get("id", "")
-    scope = f"rnd/{slug}"
+    raw_scope = proposal.get("scope")
+    if not raw_scope:
+        slug = re.sub(r"[^a-z0-9]+", "-", (proposal.get("title") or "").lower()).strip("-")[:48] or proposal.get("id", "")
+        raw_scope = f"rnd/{slug}"
     active_scopes = {l.get("scope") for l in (lease_snap.get("active") or []) if l.get("status") == "active"}
     closed_map = {c.get("scope"): c.get("verdict") for c in (lease_snap.get("closed") or [])}
-    if scope in active_scopes or scope in closed_map:
+    if raw_scope in active_scopes or raw_scope in closed_map:
         return 0.0
+    dag_voi = lease_snap.get("dag_voi") or {}
+    dag_factor = 1.0
+    if dag_voi:
+        entry = dag_voi.get(raw_scope)
+        if not entry or entry.get("dag_gain_bps", 0) <= 0:
+            return 0.0
+        dag_factor = entry["dag_gain_bps"] / 10_000.0
     subtree = lease_snap.get("subtree_voi") or {}
     # Weight proposal by the empirical survival ratio of its target crate/module prefixes + verified citations
     files = [f for f in (proposal.get("files") or []) if f != "CHANGELOG.md"]
@@ -614,7 +676,7 @@ def voi_multiplier(proposal, lease_snap=None):
     survival = min(survivals) if survivals else 1.0
     cited = [c for c in (proposal.get("cites") or []) if closed_map.get(c) == "proved"]
     lineage_boost = 1.0 + min(1.0, 0.25 * len(cited))
-    return survival * lineage_boost
+    return dag_factor * survival * lineage_boost
 
 
 def select(props, rev, need=2, advice=None, n=None, only=None, lease_snap=None):
