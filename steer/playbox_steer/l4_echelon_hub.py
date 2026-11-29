@@ -509,19 +509,28 @@ class KVSpokeDecoder(nn.Module):
 
 
 def _solve_ridge(X: torch.Tensor, Y: torch.Tensor, lam_rel: float = 1e-2) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Float64 centered+scaled ridge regression: Y ~ ((X - c) / xs) @ W + b."""
+    """Float64 centered+scaled ridge regression: Y ~ ((X - c) / xs) @ W + b (Woodbury dual when n < d)."""
     X64 = X.reshape(-1, X.shape[-1]).double().cpu()
     Y64 = Y.reshape(-1, Y.shape[-1]).double().cpu()
-    n = X64.shape[0]
+    n, d = X64.shape
     mx = X64.mean(0)
     my = Y64.mean(0)
     xs = X64.std(0, unbiased=False).clamp_min(1e-6)
     Xn = (X64 - mx) / xs
-    xtx = Xn.T @ Xn
-    xty = Xn.T @ (Y64 - my)
-    lam = lam_rel * xtx.diagonal().mean().clamp_min(1e-6)
-    eye = torch.eye(xtx.shape[0], dtype=torch.float64)
-    W = torch.linalg.solve(xtx + lam * eye, xty)
+    Yc = Y64 - my
+    # diag(Xn^T Xn).mean() == ||Xn||_F^2 / d == n (since each column has variance ~1)
+    frob_sq = (Xn * Xn).sum()
+    lam = lam_rel * (frob_sq / max(1, d)).clamp_min(1e-6)
+    if n < d:
+        xxt = Xn @ Xn.T
+        eye_n = torch.eye(n, dtype=torch.float64)
+        alpha = torch.linalg.solve(xxt + lam * eye_n, Yc)
+        W = Xn.T @ alpha
+    else:
+        xtx = Xn.T @ Xn
+        xty = Xn.T @ Yc
+        eye_d = torch.eye(d, dtype=torch.float64)
+        W = torch.linalg.solve(xtx + lam * eye_d, xty)
     return W.float(), mx.float(), xs.float(), my.float()
 
 
@@ -577,19 +586,28 @@ class UniversalKVHub(nn.Module):
         z_groups = []
         for g in range(self.n_groups):
             Xs_std = []
+            ref_dev = next(iter(anchor_kv_caches.values()))[0].device
             for mid in model_ids:
                 k, v = anchor_kv_caches[mid]
                 lo, hi = self.encoders[mid].groups[g]
-                xg = _flatten_kv_group(k, v, lo, hi).reshape(-1, (hi - lo) * 2 * self.specs[mid][1]).float().cpu()
+                xg = _flatten_kv_group(k, v, lo, hi).reshape(-1, (hi - lo) * 2 * self.specs[mid][1]).float().to(ref_dev)
                 xg_std = (xg - xg.mean(0)) / xg.std(0, unbiased=False).clamp_min(1e-6)
                 Xs_std.append(xg_std)
             X_cat = torch.cat(Xs_std, dim=1)
-            n_tok = X_cat.shape[0]
-            U, _, _ = torch.linalg.svd(X_cat, full_matrices=False)
-            k_take = min(d_g, U.shape[1])
-            Zg = torch.zeros(n_tok, d_g, dtype=torch.float32)
-            Zg[:, :k_take] = U[:, :k_take] * math.sqrt(n_tok)
-            z_groups.append(Zg)
+            n_tok, d_tot = X_cat.shape
+            k_take = min(d_g, n_tok, d_tot)
+            if d_tot > n_tok:
+                # Dual Gram eigendecomposition O(N^2 D + N^3) instead of O(N D^2) full SVD for wide 32B KV
+                gram = X_cat @ X_cat.T
+                evals, evecs = torch.linalg.eigh(gram)
+                pos = evals[-k_take:].flip(0) > 1e-8
+                u_top = evecs[:, -k_take:].flip(1) * pos.to(evecs.dtype).unsqueeze(0)
+            else:
+                U, _, _ = torch.linalg.svd(X_cat, full_matrices=False)
+                u_top = U[:, :k_take]
+            Zg = torch.zeros(n_tok, d_g, dtype=torch.float32, device=ref_dev)
+            Zg[:, :k_take] = u_top * math.sqrt(n_tok)
+            z_groups.append(Zg.cpu())
 
         B_sz, T_sz = next(iter(anchor_kv_caches.values()))[0].shape[0], next(iter(anchor_kv_caches.values()))[0].shape[2]
         Z_hub = torch.cat(z_groups, dim=-1).view(B_sz, T_sz, self.k_hub)
