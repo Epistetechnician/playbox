@@ -1,6 +1,6 @@
 //! In-process MCP sidecar: `call`, `shell`, `mcp` and the memory commands all drive the same tools an agent sees.
 
-use crate::cli::{MemoryCmd, ShellArgs};
+use crate::cli::{LeaseCmd, MemoryCmd, ShellArgs};
 use anyhow::{anyhow, bail, Result};
 use playbox_core::store;
 use playbox_mcp::Server;
@@ -262,6 +262,101 @@ pub async fn memory(cmd: MemoryCmd) -> Result<()> {
             reject,
             key,
         } => crate::trust::memory_review(&id, accept, reject, key.key),
+    }
+}
+
+pub async fn lease(cmd: LeaseCmd) -> Result<()> {
+    match cmd {
+        LeaseCmd::Claim {
+            scope,
+            branch,
+            frontier,
+            ttl_secs,
+            summary,
+        } => {
+            let mut a = json!({"scope": scope});
+            if let Some(b) = branch {
+                a["branch"] = json!(b);
+            }
+            if let Some(f) = frontier {
+                a["frontier"] = json!(f);
+            }
+            if let Some(t) = ttl_secs {
+                a["ttl_secs"] = json!(t);
+            }
+            if let Some(s) = summary {
+                a["summary"] = json!(s);
+            }
+            call("lease_claim", &[], Some(&a.to_string())).await
+        }
+        LeaseCmd::Renew { target, ttl_secs } => {
+            let mut a = json!({"target": target});
+            if let Some(t) = ttl_secs {
+                a["ttl_secs"] = json!(t);
+            }
+            call("lease_renew", &[], Some(&a.to_string())).await
+        }
+        LeaseCmd::Release {
+            target,
+            outcome,
+            reason,
+            close_verdict,
+            evidence,
+        } => {
+            let mut a = json!({"target": target});
+            if let Some(o) = outcome {
+                a["outcome"] = json!(o);
+            }
+            if let Some(r) = reason {
+                a["reason"] = json!(r);
+            }
+            if let Some(v) = close_verdict {
+                a["close_verdict"] = json!(v);
+            }
+            if let Some(e) = evidence {
+                a["evidence"] = json!(e);
+            }
+            call("lease_release", &[], Some(&a.to_string())).await
+        }
+        LeaseCmd::List { all } => {
+            call(
+                "leases",
+                &[],
+                Some(&json!({"include_inactive": all}).to_string()),
+            )
+            .await
+        }
+        LeaseCmd::Close {
+            scope,
+            verdict,
+            evidence,
+            frontier,
+        } => {
+            let mut a = json!({"scope": scope, "verdict": verdict, "evidence": evidence});
+            if let Some(f) = frontier {
+                a["frontier"] = json!(f);
+            }
+            call("space_close", &[], Some(&a.to_string())).await
+        }
+        LeaseCmd::Advance {
+            frontier,
+            winning_branch,
+            winning_scope,
+            close_scope,
+            note,
+        } => {
+            let mut a = json!({"frontier": frontier, "close_scope": close_scope});
+            if let Some(b) = winning_branch {
+                a["winning_branch"] = json!(b);
+            }
+            if let Some(s) = winning_scope {
+                a["winning_scope"] = json!(s);
+            }
+            if let Some(n) = note {
+                a["note"] = json!(n);
+            }
+            call("frontier_advance", &[], Some(&a.to_string())).await
+        }
     }
 }
 

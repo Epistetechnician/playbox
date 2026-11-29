@@ -8,8 +8,8 @@ use crate::link::{Link, LinkOpts};
 use crate::state::{Admit, Invite, State};
 use crate::sync::LockExt;
 use crate::{
-    audit, browse, capabilities, chat, conversations, latent, limits, revoke, shared_memory, steer,
-    wire, Transport, ALPN, AUTHENTICATED_PATIENCE, SYNC_ALPN,
+    audit, browse, capabilities, chat, conversations, latent, leases, limits, revoke,
+    shared_memory, steer, wire, Transport, ALPN, AUTHENTICATED_PATIENCE, SYNC_ALPN,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use ed25519_dalek::SigningKey;
@@ -86,6 +86,8 @@ pub struct HostConfig {
     pub calls_store: Option<PathBuf>,
     /// Where conversations are kept across restarts. `None`: `<state dir>/conversations.json` for a host opened with a state directory.
     pub conversations_store: Option<PathBuf>,
+    /// Where work leases, closed search spaces, and frontier state are kept across restarts. `None`: `<state dir>/leases.json` for a host opened with a state directory.
+    pub leases_store: Option<PathBuf>,
     /// Where this host keeps its copy of the room log (`roomlog.jsonl` in the state directory).
     pub roomlog_store: Option<PathBuf>,
     /// Minimum attestation tier required from guests before an invite is spent and a grant is minted.
@@ -133,6 +135,7 @@ impl Default for HostConfig {
             capabilities: Vec::new(),
             calls_store: None,
             conversations_store: None,
+            leases_store: None,
             roomlog_store: None,
             min_guest_tier: None,
             trust_guest_device: false,
@@ -262,6 +265,8 @@ impl Host {
             .get_or_insert_with(|| dir.join("calls.json"));
         cfg.conversations_store
             .get_or_insert_with(|| dir.join("conversations.json"));
+        cfg.leases_store
+            .get_or_insert_with(|| dir.join("leases.json"));
         cfg.chat_log.get_or_insert_with(|| dir.join("chat.jsonl"));
         cfg.roomlog_store
             .get_or_insert_with(|| dir.join("roomlog.jsonl"));
@@ -298,6 +303,8 @@ impl Host {
             .get_or_insert_with(|| dir.join("calls.json"));
         cfg.conversations_store
             .get_or_insert_with(|| dir.join("conversations.json"));
+        cfg.leases_store
+            .get_or_insert_with(|| dir.join("leases.json"));
         cfg.chat_log.get_or_insert_with(|| dir.join("chat.jsonl"));
         cfg.roomlog_store
             .get_or_insert_with(|| dir.join("roomlog.jsonl"));
@@ -482,6 +489,7 @@ impl Host {
             latent: Arc::new(latent::Mailbox::new(cfg.latent.clone())),
             caps: caps.clone(),
             convs: Arc::new(conversations::Book::new(cfg.conversations_store.clone())?),
+            leases: Arc::new(leases::LeaseBook::open(cfg.leases_store.clone())?),
             sessions: sessions.clone(),
             cfg,
         };
@@ -725,6 +733,81 @@ impl Host {
     #[must_use]
     pub fn checkpoint_list(&self, id: Option<&str>) -> serde_json::Value {
         self.handler.checkpoint_list(id)
+    }
+
+    /// Claim a TTL work lease as the host.
+    pub fn lease_claim(
+        &self,
+        scope: &str,
+        branch: Option<&str>,
+        frontier: Option<&str>,
+        ttl_secs: Option<u64>,
+        summary: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        self.handler
+            .lease_claim("host", scope, branch, frontier, ttl_secs, summary)
+            .map_err(|e| anyhow!(e))
+    }
+
+    /// Renew an active work lease as the host.
+    pub fn lease_renew(&self, target: &str, ttl_secs: Option<u64>) -> Result<serde_json::Value> {
+        self.handler
+            .lease_renew("host", target, ttl_secs)
+            .map_err(|e| anyhow!(e))
+    }
+
+    /// Release or complete an active work lease as the host.
+    pub fn lease_release(
+        &self,
+        target: &str,
+        outcome: Option<&str>,
+        reason: Option<&str>,
+        close_verdict: Option<&str>,
+        evidence: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        self.handler
+            .lease_release("host", target, outcome, reason, close_verdict, evidence)
+            .map_err(|e| anyhow!(e))
+    }
+
+    /// List active leases, closed search spaces, and current frontier state.
+    #[must_use]
+    pub fn lease_list(&self, include_inactive: bool) -> serde_json::Value {
+        self.handler.lease_list(include_inactive)
+    }
+
+    /// Close a search space as the host, superseding any active lease on that scope.
+    pub fn space_close(
+        &self,
+        scope: &str,
+        verdict: &str,
+        evidence: &str,
+        frontier: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        self.handler
+            .space_close("host", scope, verdict, evidence, frontier)
+            .map_err(|e| anyhow!(e))
+    }
+
+    /// Advance the room's frontier as the host, invalidating stale active leases.
+    pub fn advance_frontier(
+        &self,
+        frontier: &str,
+        winning_branch: Option<&str>,
+        winning_scope: Option<&str>,
+        close_scope: bool,
+        note: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        self.handler
+            .advance_frontier(
+                "host",
+                frontier,
+                winning_branch,
+                winning_scope,
+                close_scope,
+                note,
+            )
+            .map_err(|e| anyhow!(e))
     }
 
     /// Shared room memory ledger snapshot and provenance/taint state.

@@ -624,6 +624,9 @@ pub enum Cmd {
     /// Shared memory with provenance
     #[command(subcommand)]
     Memory(MemoryCmd),
+    /// TTL work leases, closed search spaces, and frontier invalidation
+    #[command(subcommand)]
+    Lease(LeaseCmd),
     #[command(name = "memory-review", hide = true)]
     MemoryReview {
         id: String,
@@ -805,6 +808,66 @@ pub enum GateCmd {
         /// Machine-readable JSON output
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum LeaseCmd {
+    /// Claim an exclusive TTL work lease on a scope anchored to the current frontier
+    Claim {
+        scope: String,
+        #[arg(long)]
+        branch: Option<String>,
+        #[arg(long)]
+        frontier: Option<String>,
+        #[arg(long)]
+        ttl_secs: Option<u64>,
+        #[arg(long)]
+        summary: Option<String>,
+    },
+    /// Renew an active work lease by id, scope, or branch
+    Renew {
+        target: String,
+        #[arg(long)]
+        ttl_secs: Option<u64>,
+    },
+    /// Release or complete an active work lease, optionally closing the search space
+    Release {
+        target: String,
+        #[arg(long)]
+        outcome: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+        #[arg(long)]
+        close_verdict: Option<String>,
+        #[arg(long)]
+        evidence: Option<String>,
+    },
+    /// List active leases, closed search spaces, and current frontier
+    List {
+        #[arg(long)]
+        all: bool,
+    },
+    /// Close a search space (`proved`, `disproved`, `exhausted`, `dead_end`, `superseded`)
+    Close {
+        scope: String,
+        verdict: String,
+        #[arg(long, default_value = "")]
+        evidence: String,
+        #[arg(long)]
+        frontier: Option<String>,
+    },
+    /// Advance the room's frontier and invalidate stale active leases
+    Advance {
+        frontier: String,
+        #[arg(long)]
+        winning_branch: Option<String>,
+        #[arg(long)]
+        winning_scope: Option<String>,
+        #[arg(long)]
+        close_scope: bool,
+        #[arg(long)]
+        note: Option<String>,
     },
 }
 

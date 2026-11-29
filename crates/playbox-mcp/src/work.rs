@@ -518,6 +518,149 @@ impl Server {
         Ok(json!({"stored_as": reference, "bytes": bundle.len(), "admission": admission}))
     }
 
+    pub(crate) async fn lease_claim(&mut self, a: &Value) -> Result<Value> {
+        let scope = req(a, "scope")?;
+        let branch = s(a, "branch");
+        let detected_frontier = match s(a, "frontier") {
+            Some(f) => Some(f.to_string()),
+            None => match &self.workspace {
+                Some(ws) => playbox_git::rev_parse(ws, "HEAD").await.ok(),
+                None => None,
+            },
+        };
+        let ttl_secs = a.get("ttl_secs").and_then(Value::as_u64);
+        let summary = s(a, "summary");
+        if self.client.is_some() {
+            self.guest()?
+                .lease_claim(
+                    scope,
+                    branch,
+                    detected_frontier.as_deref(),
+                    ttl_secs,
+                    summary,
+                )
+                .await
+        } else if let Some(host) = &self.host {
+            host.lease_claim(
+                scope,
+                branch,
+                detected_frontier.as_deref(),
+                ttl_secs,
+                summary,
+            )
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        }
+    }
+
+    pub(crate) async fn lease_renew(&mut self, a: &Value) -> Result<Value> {
+        let target = req(a, "target")?;
+        let ttl_secs = a.get("ttl_secs").and_then(Value::as_u64);
+        if self.client.is_some() {
+            self.guest()?.lease_renew(target, ttl_secs).await
+        } else if let Some(host) = &self.host {
+            host.lease_renew(target, ttl_secs)
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        }
+    }
+
+    pub(crate) async fn lease_release(&mut self, a: &Value) -> Result<Value> {
+        let target = req(a, "target")?;
+        let outcome = s(a, "outcome");
+        let reason = s(a, "reason");
+        let close_verdict = s(a, "close_verdict");
+        let evidence = s(a, "evidence");
+        if self.client.is_some() {
+            self.guest()?
+                .lease_release(target, outcome, reason, close_verdict, evidence)
+                .await
+        } else if let Some(host) = &self.host {
+            host.lease_release(target, outcome, reason, close_verdict, evidence)
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        }
+    }
+
+    pub(crate) async fn leases(&mut self, a: &Value) -> Result<Value> {
+        let include_inactive = b(a, "include_inactive");
+        let res = if self.client.is_some() {
+            self.guest()?.lease_list(include_inactive).await?
+        } else if let Some(host) = &self.host {
+            host.lease_list(include_inactive)
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        };
+        let me = self.member_id.clone().unwrap_or_default();
+        for key in ["active", "history"] {
+            for lease in res.get(key).and_then(Value::as_array).into_iter().flatten() {
+                let owner = lease.get("owner").and_then(Value::as_str).unwrap_or("");
+                if owner != me {
+                    let lid = lease.get("id").and_then(Value::as_str).unwrap_or("lease");
+                    let origin = Source::untrusted(format!("lease:{lid}"));
+                    if let Some(sum) = lease.get("summary").and_then(Value::as_str) {
+                        self.guard.tracker.register(sum, &origin);
+                    }
+                }
+            }
+        }
+        for closed in res
+            .get("closed")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let by = closed
+                .get("closed_by")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if by != me {
+                let scope = closed
+                    .get("scope")
+                    .and_then(Value::as_str)
+                    .unwrap_or("space");
+                let origin = Source::untrusted(format!("closed_space:{scope}"));
+                if let Some(ev) = closed.get("evidence").and_then(Value::as_str) {
+                    self.guard.tracker.register(ev, &origin);
+                }
+            }
+        }
+        Ok(res)
+    }
+
+    pub(crate) async fn space_close(&mut self, a: &Value) -> Result<Value> {
+        let scope = req(a, "scope")?;
+        let verdict = req(a, "verdict")?;
+        let evidence = s(a, "evidence").unwrap_or("");
+        let frontier = s(a, "frontier");
+        if self.client.is_some() {
+            self.guest()?
+                .space_close(scope, verdict, evidence, frontier)
+                .await
+        } else if let Some(host) = &self.host {
+            host.space_close(scope, verdict, evidence, frontier)
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        }
+    }
+
+    pub(crate) async fn frontier_advance(&mut self, a: &Value) -> Result<Value> {
+        let frontier = req(a, "frontier")?;
+        let winning_branch = s(a, "winning_branch");
+        let winning_scope = s(a, "winning_scope");
+        let close_scope = b(a, "close_scope");
+        let note = s(a, "note");
+        if self.client.is_some() {
+            self.guest()?
+                .advance_frontier(frontier, winning_branch, winning_scope, close_scope, note)
+                .await
+        } else if let Some(host) = &self.host {
+            host.advance_frontier(frontier, winning_branch, winning_scope, close_scope, note)
+        } else {
+            bail!("not in a room: call playbox_join or playbox_create first")
+        }
+    }
+
     pub(crate) fn verify(&self, a: &Value) -> Result<Value> {
         let path = s(a, "path")
             .map(PathBuf::from)

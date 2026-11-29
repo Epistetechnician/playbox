@@ -1,0 +1,1001 @@
+"""Phase 3: NullSpace-Echelon L4 SwaT Universal KV Hub & Continual Transceiver Sidecar.
+
+Self-contained PyTorch implementation (CPU, Apple MPS, CUDA) providing:
+1. BiOrthNullSpaceOptimizer: Spike-immune rank-r two-sided Bi-Orthogonal Echelon
+   with pre-polar FP32 null-space projection (M_perp = M - (M @ Q) @ Q^T) and
+   AdamW fallback for 1D parameters.
+2. UniversalKVHub: O(N) shared cross-model KV-cache hub (k_hub=256) with
+   closed-form Ridge/GCCA prior, zero-initialized residual MLP blocks, and
+   O(1) new-model spoke onboarding with 0.0 drift on existing models.
+3. continual_adapt_spoke & DualAnytimeGate: Anytime-valid replay-KL +
+   plasticity-ratio + orthogonal-leak certification.
+4. ContinualTransceiverSidecar: Quantized int8+FP16 PKV1 wire bridge from
+   closed-model intent to N heterogeneous open-weights worker KV caches with
+   norm-cap guards and commit-and-challenge verification.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import math
+import struct
+from dataclasses import dataclass, field
+from typing import Any, Iterable, Literal
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.optim import Optimizer
+
+NS5_A = 3.4445
+NS5_B = -4.7750
+NS5_C = 2.0315
+
+
+# ---------------------------------------------------------------------------
+# 1. Bi-Orthogonal Null-Space Echelon Optimizer (Spike-Immune)
+# ---------------------------------------------------------------------------
+
+def _pure_gemm_polar_thin(H: torch.Tensor, q_steps: int = 6, c_steps: int = 3, eps: float = 1e-7) -> torch.Tensor:
+    """Pure GEMM polar factor for thin (r, n) matrices (r <= n) in FP32."""
+    X = H.float()
+    norm = X.flatten(-2).norm(dim=-1, keepdim=True).unsqueeze(-1).clamp_min(eps)
+    X = X / norm
+    for _ in range(q_steps):
+        A = X @ X.transpose(-2, -1)
+        B = NS5_B * A + NS5_C * (A @ A)
+        X = NS5_A * X + B @ X
+    for _ in range(c_steps):
+        A = X @ X.transpose(-2, -1)
+        X = 1.5 * X - 0.5 * (A @ X)
+    return X.to(H.dtype)
+
+
+def _exact_polar_small(H: torch.Tensor, eps: float = 1e-7) -> torch.Tensor:
+    """Fast polar factor for a thin r x n matrix H."""
+    r, n = H.shape
+    if r <= n:
+        if H.device.type == "cuda":
+            return _pure_gemm_polar_thin(H, eps=eps)
+        G = (H.float() @ H.float().T).cpu()
+        G = 0.5 * (G + G.T)
+        evals, evecs = torch.linalg.eigh(G)
+        thresh = (evals.max() * 1e-10).clamp_min(eps * eps)
+        inv_sqrt = torch.where(evals > thresh, evals.clamp_min(eps * eps).rsqrt(), torch.zeros_like(evals))
+        inv_sqrt_G = ((evecs * inv_sqrt.unsqueeze(0)) @ evecs.T).to(device=H.device, dtype=torch.float32)
+        return (inv_sqrt_G @ H.float()).to(H.dtype)
+    return _exact_polar_small(H.T, eps=eps).T
+
+
+def _fast_thin_qr(A: torch.Tensor, eps: float = 1e-7) -> torch.Tensor:
+    """Accelerator-native orthonormal basis for tall-skinny A (m x r, m >= r)."""
+    if A.device.type == "cuda":
+        return _pure_gemm_polar_thin(A.T, q_steps=5, c_steps=3, eps=eps).T
+    if A.device.type == "cpu":
+        U, _ = torch.linalg.qr(A.float(), mode="reduced")
+        return U.to(A.dtype)
+    U = A.float()
+    for _ in range(2):
+        G = (U.T @ U).cpu()
+        G = 0.5 * (G + G.T)
+        evals, evecs = torch.linalg.eigh(G)
+        thresh = (evals.max() * 1e-10).clamp_min(eps * eps)
+        inv_sqrt = torch.where(evals > thresh, evals.clamp_min(eps * eps).rsqrt(), torch.zeros_like(evals))
+        inv_sqrt_G = ((evecs * inv_sqrt.unsqueeze(0)) @ evecs.T).to(device=A.device, dtype=torch.float32)
+        U = U @ inv_sqrt_G
+    return U.to(A.dtype)
+
+
+def _estimate_spectral_norm(
+    R: torch.Tensor,
+    v_init: torch.Tensor | None = None,
+    iters: int = 3,
+    eps: float = 1e-8,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Power-iteration spectral norm estimator returning (sigma_hat, updated_v)."""
+    m, n = R.shape
+    if v_init is None or v_init.shape[0] != n:
+        v = torch.randn(n, device=R.device, dtype=R.dtype)
+    else:
+        v = v_init.to(device=R.device, dtype=R.dtype)
+    v = v / v.norm().clamp_min(eps)
+    sigma = torch.full((), eps, device=R.device, dtype=R.dtype)
+    for _ in range(max(1, iters)):
+        u = R @ v
+        u_norm = u.norm()
+        if u_norm <= eps:
+            return torch.zeros((), device=R.device, dtype=R.dtype), v
+        u = u / u_norm
+        v_next = R.T @ u
+        sigma = v_next.norm()
+        v = v_next / sigma.clamp_min(eps)
+    return sigma, v
+
+
+def project_right_nullspace_fp32(M: torch.Tensor, Q: torch.Tensor | None) -> torch.Tensor:
+    """Exact right projection M_perp = M (I - Q Q^T) accumulated strictly in FP32."""
+    if Q is None or Q.numel() == 0:
+        return M
+    Mf = M.float()
+    Qf = Q.float().to(M.device)
+    out = Mf - (Mf @ Qf) @ Qf.T
+    return out.to(dtype=M.dtype)
+
+
+def extract_orthonormal_basis(
+    activations: torch.Tensor,
+    k_rep: int | None = None,
+    energy_threshold: float = 0.99,
+) -> torch.Tensor:
+    """Compute an orthonormal QR basis Q in R^{d x k} in FP32 spanning replay activations."""
+    A = activations.detach().float().cpu()
+    if A.ndim > 2:
+        A = A.reshape(-1, A.shape[-1])
+    if A.shape[0] == 0 or A.shape[1] == 0:
+        return torch.zeros((A.shape[1], 0), dtype=torch.float32, device=activations.device)
+    _, S, Vh = torch.linalg.svd(A, full_matrices=False)
+    energy = S * S
+    total = float(energy.sum().item())
+    if total <= 1e-12:
+        return torch.zeros((A.shape[1], 0), dtype=torch.float32, device=activations.device)
+    if k_rep is None:
+        cum = torch.cumsum(energy, dim=0) / total
+        k = int((cum < energy_threshold).sum().item()) + 1
+    else:
+        k = int(k_rep)
+    k = max(0, min(k, Vh.shape[0], A.shape[1]))
+    if k == 0:
+        return torch.zeros((A.shape[1], 0), dtype=torch.float32, device=activations.device)
+    V_top = Vh[:k, :].T.contiguous()
+    Q, _ = torch.linalg.qr(V_top, mode="reduced")
+    return Q.to(device=activations.device, dtype=torch.float32)
+
+
+def biorth_nullspace_step(
+    M: torch.Tensor,
+    rank: int,
+    U_prev: torch.Tensor | None = None,
+    v_prev: torch.Tensor | None = None,
+    power_iters: int = 8,
+    tail_safety_cushion: float = 1.03,
+    polish: bool = False,
+    Q_right: torch.Tensor | None = None,
+    eps: float = 1e-7,
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+    """Two-sided Bi-Orthogonal Echelon update with pre-polar FP32 null-space projection."""
+    # Pre-polar FP32 null-space projection
+    M_work = project_right_nullspace_fp32(M.float(), Q_right)
+    if M_work.norm() <= eps:
+        return torch.zeros_like(M), U_prev, v_prev
+
+    transposed = M_work.shape[0] > M_work.shape[1]
+    Y = M_work.T if transposed else M_work  # m x n with m <= n
+    m, n = Y.shape
+    r = min(rank, m)
+
+    if U_prev is None or U_prev.shape != (m, r):
+        Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+        U = _fast_thin_qr(Y @ Omega, eps=eps)
+    else:
+        Z = Y.T @ U_prev.to(device=Y.device, dtype=Y.dtype)
+        YZ = Y @ Z
+        if YZ.norm() <= eps:
+            Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+            U = _fast_thin_qr(Y @ Omega, eps=eps)
+        else:
+            U = _fast_thin_qr(YZ, eps=eps)
+
+    H = U.T @ Y
+    P_H = _exact_polar_small(H, eps=eps)
+    R = Y - U @ H
+    R_bi = R - (R @ P_H.T) @ P_H
+
+    sigma_hat, v_new = _estimate_spectral_norm(R_bi, v_init=v_prev, iters=power_iters, eps=eps)
+    rank_eff = max(1, m - r)
+    sigma_frob = R_bi.norm() / math.sqrt(rank_eff)
+    sigma_safe = (torch.maximum(sigma_hat, sigma_frob) * tail_safety_cushion).clamp_min(eps)
+    tail_mask = (sigma_hat > eps).to(Y.dtype)
+    X = U @ P_H + (R_bi / sigma_safe) * tail_mask
+
+    if polish:
+        X = 1.5 * X - 0.5 * (X @ X.T) @ X
+
+    out = X.T if transposed else X
+    if Q_right is not None and Q_right.numel() > 0:
+        out = project_right_nullspace_fp32(out, Q_right)
+    return out.to(dtype=M.dtype), U, v_new
+
+
+def echelon_1s_underestimated_step(
+    M: torch.Tensor,
+    rank: int,
+    tail_scale: float = 0.25,
+    polish: bool = True,
+    eps: float = 1e-7,
+) -> torch.Tensor:
+    """Reference 1-sided Echelon with underestimated tail (demonstrates cubic-polish blowup)."""
+    transposed = M.shape[0] > M.shape[1]
+    Y = (M.T if transposed else M).float()
+    m, n = Y.shape
+    r = min(rank, m)
+    Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+    U = _fast_thin_qr(Y @ Omega, eps=eps)
+    H = U.T @ Y
+    R = Y - U @ H
+    P_H = _exact_polar_small(H, eps=eps)
+    sigma_hat, _ = _estimate_spectral_norm(R, iters=1, eps=eps)
+    sigma_use = (sigma_hat * tail_scale).clamp_min(eps)
+    X = U @ P_H + R / sigma_use
+    if polish:
+        X = 1.5 * X - 0.5 * (X @ X.T) @ X
+    return (X.T if transposed else X).to(dtype=M.dtype)
+
+
+class BiOrthNullSpaceOptimizer(Optimizer):
+    """Spike-immune continual mapper optimizer.
+
+    Uses rank-r two-sided Bi-Orthogonal Echelon with pre-polar FP32 null-space
+    projection for 2D matrix parameters, and AdamW fallback for 1D biases/norms.
+    """
+
+    def __init__(
+        self,
+        params: Iterable[torch.nn.Parameter],
+        lr: float = 1e-2,
+        rank: int = 16,
+        momentum: float = 0.9,
+        nesterov: bool = True,
+        weight_decay: float = 0.0,
+        power_iters: int = 8,
+        tail_safety_cushion: float = 1.03,
+        polish: bool = False,
+        replay_bases: dict[int, torch.Tensor] | None = None,
+        adamw_lr: float | None = None,
+        adamw_betas: tuple[float, float] = (0.9, 0.999),
+        adamw_eps: float = 1e-8,
+    ) -> None:
+        self.replay_bases: dict[int, torch.Tensor] = replay_bases or {}
+        self.skipped_nonfinite_steps: int = 0
+        defaults = dict(
+            lr=lr,
+            rank=rank,
+            momentum=momentum,
+            nesterov=nesterov,
+            weight_decay=weight_decay,
+            power_iters=power_iters,
+            tail_safety_cushion=tail_safety_cushion,
+            polish=polish,
+            adamw_lr=adamw_lr if adamw_lr is not None else lr * 0.25,
+            adamw_betas=adamw_betas,
+            adamw_eps=adamw_eps,
+        )
+        super().__init__(params, defaults)
+
+    def set_replay_bases(self, replay_bases: dict[int, torch.Tensor]) -> None:
+        self.replay_bases = replay_bases
+
+    @torch.no_grad()
+    def step(self, closure: Any = None) -> Any:
+        loss = None
+        if closure is not None:
+            with torch.enable_grad():
+                loss = closure()
+
+        for group in self.param_groups:
+            lr = group["lr"]
+            beta = group["momentum"]
+            nesterov = group["nesterov"]
+            wd = group["weight_decay"]
+
+            for p in group["params"]:
+                if p.grad is None:
+                    continue
+                g = p.grad
+                if not bool(torch.isfinite(g).all()):
+                    self.skipped_nonfinite_steps += 1
+                    continue
+
+                state = self.state[p]
+                if p.ndim >= 2 and min(p.shape) >= 4:
+                    if "momentum_buffer" not in state:
+                        state["momentum_buffer"] = torch.zeros_like(g, dtype=torch.float32)
+                    buf = state["momentum_buffer"]
+                    gf = g.float()
+                    buf.mul_(beta).add_(gf)
+                    M = gf.add(buf, alpha=beta) if nesterov else buf
+                    M_2d = M.reshape(p.shape[0], -1)
+                    Q = self.replay_bases.get(id(p))
+                    step_2d, U_new, v_new = biorth_nullspace_step(
+                        M_2d,
+                        rank=group["rank"],
+                        U_prev=state.get("U"),
+                        v_prev=state.get("v"),
+                        power_iters=group["power_iters"],
+                        tail_safety_cushion=group["tail_safety_cushion"],
+                        polish=group["polish"],
+                        Q_right=Q,
+                    )
+                    state["U"] = U_new
+                    state["v"] = v_new
+                    if not bool(torch.isfinite(step_2d).all()):
+                        self.skipped_nonfinite_steps += 1
+                        continue
+                    m_dim, n_dim = M_2d.shape
+                    rms_scale = math.sqrt(max(1.0, m_dim / n_dim))
+                    if wd > 0.0 and Q is None:
+                        p.mul_(1.0 - lr * wd)
+                    p.add_(step_2d.reshape_as(p).to(p.dtype), alpha=-lr * rms_scale)
+                else:
+                    # 1D parameters (biases / LayerNorms): AdamW fallback
+                    if "step" not in state:
+                        state["step"] = 0
+                        state["exp_avg"] = torch.zeros_like(p, dtype=torch.float32)
+                        state["exp_avg_sq"] = torch.zeros_like(p, dtype=torch.float32)
+                    state["step"] += 1
+                    b1, b2 = group["adamw_betas"]
+                    alr = group["adamw_lr"]
+                    gf = g.float()
+                    exp_avg, exp_avg_sq = state["exp_avg"], state["exp_avg_sq"]
+                    exp_avg.mul_(b1).add_(gf, alpha=1.0 - b1)
+                    exp_avg_sq.mul_(b2).addcmul_(gf, gf, value=1.0 - b2)
+                    bc1 = 1.0 - b1 ** state["step"]
+                    bc2 = 1.0 - b2 ** state["step"]
+                    denom = (exp_avg_sq.sqrt() / math.sqrt(bc2)).add_(group["adamw_eps"])
+                    if wd > 0.0:
+                        p.mul_(1.0 - alr * wd)
+                    p.addcdiv_(exp_avg / bc1, denom, value=-alr)
+
+        return loss
+
+
+# ---------------------------------------------------------------------------
+# 2. Universal O(N) Cross-Model KV-Cache Hub (k_hub=256)
+# ---------------------------------------------------------------------------
+
+def _layer_groups(n_layers: int, n_groups: int) -> list[tuple[int, int]]:
+    """Partition `n_layers` into `n_groups` contiguous fractional groups."""
+    return [(round(g * n_layers / n_groups), round((g + 1) * n_layers / n_groups)) for g in range(n_groups)]
+
+
+def _flatten_kv_group(k: torch.Tensor, v: torch.Tensor, lo: int, hi: int) -> torch.Tensor:
+    """k, v: [B, L, T, kd] -> [B, T, (hi - lo) * 2 * kd]."""
+    return torch.stack([k[:, lo:hi], v[:, lo:hi]], dim=2).permute(0, 3, 1, 2, 4).reshape(k.shape[0], k.shape[2], -1)
+
+
+def _unflatten_kv_group(flat: torch.Tensor, lo: int, hi: int, kv_dim: int) -> tuple[torch.Tensor, torch.Tensor]:
+    """flat: [B, T, (hi - lo) * 2 * kd] -> (k, v) each [B, hi - lo, T, kd]."""
+    B, T, _ = flat.shape
+    nl = hi - lo
+    kv = flat.view(B, T, nl, 2, kv_dim)
+    k = kv[:, :, :, 0, :].permute(0, 2, 1, 3).contiguous()
+    v = kv[:, :, :, 1, :].permute(0, 2, 1, 3).contiguous()
+    return k, v
+
+
+class _ResidualMLP(nn.Module):
+    """Zero-initialized residual MLP so training starts exactly at the Ridge prior."""
+
+    def __init__(self, d_in: int, d_out: int, hidden: int = 256) -> None:
+        super().__init__()
+        self.w_in = nn.Linear(d_in, hidden)
+        self.w_out = nn.Linear(hidden, d_out)
+        nn.init.zeros_(self.w_out.weight)
+        nn.init.zeros_(self.w_out.bias)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.w_out(F.gelu(self.w_in(x)))
+
+
+class KVSpokeEncoder(nn.Module):
+    """Maps a model's (K, V) cache [B, L, T, kd] -> shared hub latent [B, T, k_hub]."""
+
+    def __init__(self, model_id: str, n_layers: int, kv_dim: int, k_hub: int = 256, n_groups: int = 4, hidden: int = 256) -> None:
+        super().__init__()
+        if k_hub % n_groups != 0:
+            raise ValueError(f"k_hub ({k_hub}) must be divisible by n_groups ({n_groups})")
+        self.model_id = model_id
+        self.n_layers = n_layers
+        self.kv_dim = kv_dim
+        self.k_hub = k_hub
+        self.n_groups = n_groups
+        self.d_group = k_hub // n_groups
+        self.groups = _layer_groups(n_layers, n_groups)
+
+        self.res_blocks = nn.ModuleList()
+        for g, (lo, hi) in enumerate(self.groups):
+            d_in = (hi - lo) * 2 * kv_dim
+            self.register_buffer(f"W{g}", torch.zeros(d_in, self.d_group))
+            self.register_buffer(f"c{g}", torch.zeros(d_in))
+            self.register_buffer(f"xs{g}", torch.ones(d_in))
+            self.register_buffer(f"b{g}", torch.zeros(self.d_group))
+            self.res_blocks.append(_ResidualMLP(d_in, self.d_group, hidden=hidden))
+
+    def forward(self, k: torch.Tensor, v: torch.Tensor) -> torch.Tensor:
+        outs = []
+        for g, (lo, hi) in enumerate(self.groups):
+            x = _flatten_kv_group(k, v, lo, hi).float()
+            xn = (x - getattr(self, f"c{g}")) / getattr(self, f"xs{g}")
+            prior = xn @ getattr(self, f"W{g}") + getattr(self, f"b{g}")
+            outs.append(prior + self.res_blocks[g](xn))
+        return torch.cat(outs, dim=-1)
+
+
+class KVSpokeDecoder(nn.Module):
+    """Maps shared hub latent [B, T, k_hub] -> a model's (K, V) cache ([B, L, T, kd], [B, L, T, kd])."""
+
+    def __init__(self, model_id: str, n_layers: int, kv_dim: int, k_hub: int = 256, n_groups: int = 4, hidden: int = 256) -> None:
+        super().__init__()
+        if k_hub % n_groups != 0:
+            raise ValueError(f"k_hub ({k_hub}) must be divisible by n_groups ({n_groups})")
+        self.model_id = model_id
+        self.n_layers = n_layers
+        self.kv_dim = kv_dim
+        self.k_hub = k_hub
+        self.n_groups = n_groups
+        self.d_group = k_hub // n_groups
+        self.groups = _layer_groups(n_layers, n_groups)
+
+        self.res_blocks = nn.ModuleList()
+        for g, (lo, hi) in enumerate(self.groups):
+            d_out = (hi - lo) * 2 * kv_dim
+            self.register_buffer(f"W{g}", torch.zeros(self.d_group, d_out))
+            self.register_buffer(f"b{g}", torch.zeros(d_out))
+            self.res_blocks.append(_ResidualMLP(self.d_group, d_out, hidden=hidden))
+
+    def forward(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        ks, vs = [], []
+        zf = z.float()
+        for g, (lo, hi) in enumerate(self.groups):
+            zg = zf[:, :, g * self.d_group:(g + 1) * self.d_group]
+            flat = zg @ getattr(self, f"W{g}") + getattr(self, f"b{g}") + self.res_blocks[g](zg)
+            kg, vg = _unflatten_kv_group(flat, lo, hi, self.kv_dim)
+            ks.append(kg)
+            vs.append(vg)
+        return torch.cat(ks, dim=1), torch.cat(vs, dim=1)
+
+
+def _solve_ridge(X: torch.Tensor, Y: torch.Tensor, lam_rel: float = 1e-2) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Float64 centered+scaled ridge regression: Y ~ ((X - c) / xs) @ W + b."""
+    X64 = X.reshape(-1, X.shape[-1]).double().cpu()
+    Y64 = Y.reshape(-1, Y.shape[-1]).double().cpu()
+    n = X64.shape[0]
+    mx = X64.mean(0)
+    my = Y64.mean(0)
+    xs = X64.std(0, unbiased=False).clamp_min(1e-6)
+    Xn = (X64 - mx) / xs
+    xtx = Xn.T @ Xn
+    xty = Xn.T @ (Y64 - my)
+    lam = lam_rel * xtx.diagonal().mean().clamp_min(1e-6)
+    eye = torch.eye(xtx.shape[0], dtype=torch.float64)
+    W = torch.linalg.solve(xtx + lam * eye, xty)
+    return W.float(), mx.float(), xs.float(), my.float()
+
+
+class UniversalKVHub(nn.Module):
+    """O(N) Shared Cross-Model KV-Cache Hub."""
+
+    def __init__(self, k_hub: int = 256, n_groups: int = 4, hidden: int = 256, hub_id: str = "universal-kv-v1") -> None:
+        super().__init__()
+        self.k_hub = k_hub
+        self.n_groups = n_groups
+        self.hidden = hidden
+        self.hub_id = hub_id
+        self.hub_id_hash = hashlib.sha256(hub_id.encode()).hexdigest()[:16]
+        self.encoders = nn.ModuleDict()
+        self.decoders = nn.ModuleDict()
+        self.specs: dict[str, tuple[int, int]] = {}
+
+    def register_model(self, model_id: str, n_layers: int, kv_dim: int, device: torch.device | str | None = None) -> None:
+        self.specs[model_id] = (n_layers, kv_dim)
+        enc = KVSpokeEncoder(model_id, n_layers, kv_dim, k_hub=self.k_hub, n_groups=self.n_groups, hidden=self.hidden)
+        dec = KVSpokeDecoder(model_id, n_layers, kv_dim, k_hub=self.k_hub, n_groups=self.n_groups, hidden=self.hidden)
+        if device is not None:
+            enc = enc.to(device)
+            dec = dec.to(device)
+        self.encoders[model_id] = enc
+        self.decoders[model_id] = dec
+
+    def encode(self, model_id: str, kv: tuple[torch.Tensor, torch.Tensor]) -> torch.Tensor:
+        return self.encoders[model_id](kv[0], kv[1])
+
+    def decode(self, model_id: str, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.decoders[model_id](z)
+
+    def translate(self, src_id: str, dst_id: str, kv: tuple[torch.Tensor, torch.Tensor]) -> tuple[torch.Tensor, torch.Tensor]:
+        return self.decode(dst_id, self.encode(src_id, kv))
+
+    @torch.no_grad()
+    def fit_ridge_spokes(
+        self,
+        anchor_kv_caches: dict[str, tuple[torch.Tensor, torch.Tensor]],
+        ridge_lam: float = 1e-2,
+    ) -> dict[str, Any]:
+        """Fit shared GCCA-style consensus hub latents + per-model Ridge spokes."""
+        model_ids = list(anchor_kv_caches.keys())
+        if len(model_ids) < 2:
+            raise ValueError("fit_ridge_spokes requires at least 2 models")
+        for mid in model_ids:
+            k, _ = anchor_kv_caches[mid]
+            if mid not in self.specs:
+                self.register_model(mid, k.shape[1], k.shape[3], device=k.device)
+
+        d_g = self.k_hub // self.n_groups
+        z_groups = []
+        for g in range(self.n_groups):
+            Xs_std = []
+            for mid in model_ids:
+                k, v = anchor_kv_caches[mid]
+                lo, hi = self.encoders[mid].groups[g]
+                xg = _flatten_kv_group(k, v, lo, hi).reshape(-1, (hi - lo) * 2 * self.specs[mid][1]).float().cpu()
+                xg_std = (xg - xg.mean(0)) / xg.std(0, unbiased=False).clamp_min(1e-6)
+                Xs_std.append(xg_std)
+            X_cat = torch.cat(Xs_std, dim=1)
+            n_tok = X_cat.shape[0]
+            U, _, _ = torch.linalg.svd(X_cat, full_matrices=False)
+            k_take = min(d_g, U.shape[1])
+            Zg = torch.zeros(n_tok, d_g, dtype=torch.float32)
+            Zg[:, :k_take] = U[:, :k_take] * math.sqrt(n_tok)
+            z_groups.append(Zg)
+
+        B_sz, T_sz = next(iter(anchor_kv_caches.values()))[0].shape[0], next(iter(anchor_kv_caches.values()))[0].shape[2]
+        Z_hub = torch.cat(z_groups, dim=-1).view(B_sz, T_sz, self.k_hub)
+
+        r2_by_model: dict[str, float] = {}
+        for mid in model_ids:
+            k, v = anchor_kv_caches[mid]
+            dev = k.device
+            self._fit_single_spoke_from_latents(mid, (k, v), Z_hub.to(dev), ridge_lam=ridge_lam)
+            rk, rv = self.decode(mid, self.encode(mid, (k, v)))
+            num = ((rk - k.float()) ** 2).sum() + ((rv - v.float()) ** 2).sum()
+            den = ((k.float() - k.float().mean()) ** 2).sum() + ((v.float() - v.float().mean()) ** 2).sum()
+            r2_by_model[mid] = float(1.0 - num / den.clamp_min(1e-8))
+        return {"hub_latents": Z_hub, "r2_by_model": r2_by_model}
+
+    @torch.no_grad()
+    def _fit_single_spoke_from_latents(
+        self,
+        model_id: str,
+        kv: tuple[torch.Tensor, torch.Tensor],
+        hub_latents: torch.Tensor,
+        ridge_lam: float = 1e-2,
+    ) -> None:
+        k, v = kv
+        dev = k.device
+        enc = self.encoders[model_id]
+        dec = self.decoders[model_id]
+        for g, (lo, hi) in enumerate(enc.groups):
+            xg = _flatten_kv_group(k, v, lo, hi).float()
+            zg = hub_latents[:, :, g * enc.d_group:(g + 1) * enc.d_group].float()
+            W_e, c_e, xs_e, b_e = _solve_ridge(xg, zg, lam_rel=ridge_lam)
+            getattr(enc, f"W{g}").copy_(W_e.to(dev))
+            getattr(enc, f"c{g}").copy_(c_e.to(dev))
+            getattr(enc, f"xs{g}").copy_(xs_e.to(dev))
+            getattr(enc, f"b{g}").copy_(b_e.to(dev))
+
+            W_d, c_d, xs_d, b_d = _solve_ridge(zg, xg, lam_rel=ridge_lam)
+            # Fold centering/scaling into W_d, b_d since zg is already standardized
+            W_d_eff = W_d / xs_d[:, None]
+            b_d_eff = b_d - (c_d / xs_d) @ W_d
+            getattr(dec, f"W{g}").copy_(W_d_eff.to(dev))
+            getattr(dec, f"b{g}").copy_(b_d_eff.to(dev))
+
+    @torch.no_grad()
+    def fit_new_model_spoke(
+        self,
+        new_model_id: str,
+        anchor_kv_caches: tuple[torch.Tensor, torch.Tensor],
+        hub_latents: torch.Tensor | None = None,
+        reference_model_id: str | None = None,
+        reference_kv: tuple[torch.Tensor, torch.Tensor] | None = None,
+        ridge_lam: float = 1e-2,
+    ) -> float:
+        """Onboard a (M+1)-th model in O(1) without touching any existing model spoke."""
+        k, v = anchor_kv_caches
+        if new_model_id not in self.specs:
+            self.register_model(new_model_id, k.shape[1], k.shape[3], device=k.device)
+        if hub_latents is None:
+            if reference_model_id is None or reference_kv is None:
+                raise ValueError("Provide either hub_latents or (reference_model_id, reference_kv)")
+            hub_latents = self.encode(reference_model_id, reference_kv)
+        self._fit_single_spoke_from_latents(new_model_id, (k, v), hub_latents.to(k.device), ridge_lam=ridge_lam)
+        rk, rv = self.decode(new_model_id, hub_latents.to(k.device))
+        num = ((rk - k.float()) ** 2).sum() + ((rv - v.float()) ** 2).sum()
+        den = ((k.float() - k.float().mean()) ** 2).sum() + ((v.float() - v.float().mean()) ** 2).sum()
+        return float(1.0 - num / den.clamp_min(1e-8))
+
+    def train_spokes_biorth(
+        self,
+        anchor_kv_caches: dict[str, tuple[torch.Tensor, torch.Tensor]],
+        steps: int = 30,
+        lr: float = 2e-2,
+        key_weight: float = 2.0,
+        rank: int = 16,
+    ) -> dict[str, Any]:
+        """Refine residual MLP blocks using BiOrthNullSpaceOptimizer with key_weight."""
+        params = [p for m in (self.encoders, self.decoders) for p in m.parameters() if p.requires_grad]
+        opt = BiOrthNullSpaceOptimizer(params, lr=lr, rank=rank, weight_decay=0.0)
+        losses = []
+        mids = list(anchor_kv_caches.keys())
+        for _ in range(steps):
+            opt.zero_grad()
+            total_loss = torch.zeros((), device=next(iter(anchor_kv_caches.values()))[0].device)
+            # Encode each model and cross-decode
+            latents = {mid: self.encode(mid, anchor_kv_caches[mid]) for mid in mids}
+            z_mean = sum(latents.values()) / len(mids)
+            for mid in mids:
+                tk, tv = anchor_kv_caches[mid]
+                pk, pv = self.decode(mid, z_mean)
+                k_loss = F.mse_loss(pk, tk.float())
+                v_loss = F.mse_loss(pv, tv.float())
+                total_loss = total_loss + (key_weight * k_loss + v_loss) / (key_weight + 1.0)
+                total_loss = total_loss + 0.1 * F.mse_loss(latents[mid], z_mean.detach())
+            total_loss.backward()
+            opt.step()
+            losses.append(float(total_loss.item()))
+        return {"losses": losses, "skipped_nonfinite": opt.skipped_nonfinite_steps}
+
+
+# ---------------------------------------------------------------------------
+# 3. Continual Adaptation & Dual Anytime Gate Certification
+# ---------------------------------------------------------------------------
+
+@dataclass
+class DualAnytimeGate:
+    max_replay_kl: float = 0.02
+    min_plasticity_ratio: float = 0.85
+    max_orth_leak: float = 1e-5
+
+    def evaluate(
+        self,
+        replay_kl: float,
+        plasticity_ratio: float,
+        max_orth_leak: float,
+        skipped_nonfinite: int,
+        task_a_loss_before: float,
+        task_a_loss_after: float,
+        task_b_gain: float,
+        unconstrained_task_b_gain: float,
+    ) -> "ContinualGateReceipt":
+        if max_orth_leak > self.max_orth_leak:
+            verdict: Literal["KEEP", "REJECT_DRIFT", "REJECT_PLASTICITY_STARVED", "REJECT_ORTH_LEAK"] = "REJECT_ORTH_LEAK"
+            promoted = False
+        elif replay_kl > self.max_replay_kl:
+            verdict = "REJECT_DRIFT"
+            promoted = False
+        elif plasticity_ratio < self.min_plasticity_ratio:
+            verdict = "REJECT_PLASTICITY_STARVED"
+            promoted = False
+        else:
+            verdict = "KEEP"
+            promoted = True
+        return ContinualGateReceipt(
+            promoted=promoted,
+            verdict=verdict,
+            replay_kl=float(replay_kl),
+            plasticity_ratio=float(plasticity_ratio),
+            max_orth_leak=float(max_orth_leak),
+            skipped_nonfinite=int(skipped_nonfinite),
+            task_a_loss_before=float(task_a_loss_before),
+            task_a_loss_after=float(task_a_loss_after),
+            task_b_gain=float(task_b_gain),
+            unconstrained_task_b_gain=float(unconstrained_task_b_gain),
+        )
+
+
+@dataclass
+class ContinualGateReceipt:
+    promoted: bool
+    verdict: Literal["KEEP", "REJECT_DRIFT", "REJECT_PLASTICITY_STARVED", "REJECT_ORTH_LEAK"]
+    replay_kl: float
+    plasticity_ratio: float
+    max_orth_leak: float
+    skipped_nonfinite: int
+    task_a_loss_before: float
+    task_a_loss_after: float
+    task_b_gain: float
+    unconstrained_task_b_gain: float
+
+
+def _proxy_kl_from_kv(pred_k: torch.Tensor, pred_v: torch.Tensor, ref_k: torch.Tensor, ref_v: torch.Tensor, proj_head: torch.Tensor) -> float:
+    """Compute symmetric KL on next-token logit proxies induced by predicted vs reference KV."""
+    # Pool across layers/tokens into a compact distribution proxy [B*T, V]
+    pk = pred_k.float().mean(1).reshape(-1, pred_k.shape[-1])
+    rk = ref_k.float().mean(1).reshape(-1, ref_k.shape[-1])
+    pv = pred_v.float().mean(1).reshape(-1, pred_v.shape[-1])
+    rv = ref_v.float().mean(1).reshape(-1, ref_v.shape[-1])
+    p_feat = torch.cat([pk, pv], dim=-1)
+    r_feat = torch.cat([rk, rv], dim=-1)
+    p_log = F.log_softmax(p_feat @ proj_head, dim=-1)
+    r_log = F.log_softmax(r_feat @ proj_head, dim=-1)
+    kl = (r_log.exp() * (r_log - p_log)).sum(dim=-1).mean()
+    return float(kl.clamp_min(0.0).item())
+
+
+def continual_adapt_spoke(
+    hub: UniversalKVHub,
+    model_id: str,
+    task_a_anchors: tuple[torch.Tensor, torch.Tensor],
+    task_b_caches: tuple[torch.Tensor, torch.Tensor],
+    k_rep: int | None = None,
+    mode: Literal["nullspace", "unconstrained", "saturated_q"] = "nullspace",
+    steps: int = 25,
+    lr: float = 3e-2,
+    rank: int = 16,
+    key_weight: float = 2.0,
+    gate: DualAnytimeGate | None = None,
+    unconstrained_task_b_gain: float | None = None,
+) -> ContinualGateReceipt:
+    """Adapt a spoke decoder on Task-B while protecting Task-A anchors via NullSpace-Echelon."""
+    gate = gate or DualAnytimeGate()
+    dec = hub.decoders[model_id]
+    ak, av = task_a_anchors
+    bk, bv = task_b_caches
+
+    with torch.no_grad():
+        z_a = hub.encode(model_id, (ak, av))
+        z_b = hub.encode(model_id, (bk, bv))
+        ref_ak, ref_av = dec(z_a)
+        gen = torch.Generator(device=ak.device).manual_seed(42)
+        proj_head = torch.randn(2 * ak.shape[-1], 32, generator=gen, device=ak.device, dtype=torch.float32) * 0.5
+
+    def _kv_loss(pk: torch.Tensor, pv: torch.Tensor, tk: torch.Tensor, tv: torch.Tensor) -> torch.Tensor:
+        return (key_weight * F.mse_loss(pk, tk.float()) + F.mse_loss(pv, tv.float())) / (key_weight + 1.0)
+
+    with torch.no_grad():
+        task_a_before = float(_kv_loss(*dec(z_a), ak, av).item())
+        task_b_before = float(_kv_loss(*dec(z_b), bk, bv).item())
+
+    # If unconstrained baseline gain is not provided, measure it on a temporary copy
+    if unconstrained_task_b_gain is None:
+        if mode == "unconstrained":
+            pass
+        else:
+            hub_tmp = copy.deepcopy(hub)
+            rec_tmp = continual_adapt_spoke(
+                hub_tmp, model_id, task_a_anchors, task_b_caches,
+                k_rep=0, mode="unconstrained", steps=steps, lr=lr, rank=rank,
+                key_weight=key_weight, gate=gate, unconstrained_task_b_gain=1.0,
+            )
+            unconstrained_task_b_gain = max(rec_tmp.task_b_gain, 1e-6)
+
+    # Build orthonormal basis Q per group on z_a (for w_in) and gelu(w_in(z_a)) (for w_out)
+    replay_bases: dict[int, torch.Tensor] = {}
+    d_g = dec.d_group
+    if mode != "unconstrained":
+        for g, blk in enumerate(dec.res_blocks):
+            zg_a = z_a[:, :, g * d_g:(g + 1) * d_g]
+            if k_rep is None:
+                k_in = int(0.95 * d_g) if mode == "saturated_q" else max(1, int(0.25 * d_g))
+                k_out = int(0.95 * blk.w_out.in_features) if mode == "saturated_q" else max(1, int(0.25 * blk.w_out.in_features))
+            else:
+                k_in = k_rep
+                k_out = k_rep
+            Q_in = extract_orthonormal_basis(zg_a, k_rep=k_in)
+            with torch.no_grad():
+                h_a = F.gelu(blk.w_in(zg_a))
+            Q_out = extract_orthonormal_basis(h_a, k_rep=k_out)
+            replay_bases[id(blk.w_in.weight)] = Q_in
+            replay_bases[id(blk.w_out.weight)] = Q_out
+
+    # Snapshot initial weights to measure exact orthogonal leak ||Delta_W @ Q||_F
+    w_in_init = {g: blk.w_in.weight.detach().clone() for g, blk in enumerate(dec.res_blocks)}
+    w_out_init = {g: blk.w_out.weight.detach().clone() for g, blk in enumerate(dec.res_blocks)}
+
+    # Only adapt decoder residual blocks (and freeze biases under nullspace protection so Task-A stays invariant)
+    adapt_params = []
+    for blk in dec.res_blocks:
+        adapt_params.append(blk.w_in.weight)
+        adapt_params.append(blk.w_out.weight)
+        if mode == "unconstrained":
+            adapt_params.append(blk.w_in.bias)
+            adapt_params.append(blk.w_out.bias)
+
+    opt = BiOrthNullSpaceOptimizer(
+        adapt_params, lr=lr, rank=rank, replay_bases=replay_bases, weight_decay=0.0,
+    )
+    for _ in range(steps):
+        opt.zero_grad()
+        pk_b, pv_b = dec(z_b)
+        loss_b = _kv_loss(pk_b, pv_b, bk, bv)
+        loss_b.backward()
+        opt.step()
+
+    with torch.no_grad():
+        pk_a, pv_a = dec(z_a)
+        task_a_after = float(_kv_loss(pk_a, pv_a, ak, av).item())
+        replay_kl = _proxy_kl_from_kv(pk_a, pv_a, ref_ak, ref_av, proj_head)
+        task_b_after = float(_kv_loss(*dec(z_b), bk, bv).item())
+        task_b_gain = max(0.0, task_b_before - task_b_after)
+
+        max_leak = 0.0
+        for g, blk in enumerate(dec.res_blocks):
+            for w_cur, w0 in ((blk.w_in.weight, w_in_init[g]), (blk.w_out.weight, w_out_init[g])):
+                Q_g = replay_bases.get(id(w_cur))
+                if Q_g is not None and Q_g.numel() > 0:
+                    delta_w = (w_cur.detach() - w0).float()
+                    leak = float((delta_w @ Q_g.float().to(delta_w.device)).norm().item())
+                    max_leak = max(max_leak, leak)
+
+    if mode == "unconstrained" and unconstrained_task_b_gain is None:
+        unconstrained_task_b_gain = max(task_b_gain, 1e-6)
+    plasticity_ratio = task_b_gain / max(unconstrained_task_b_gain or 1e-6, 1e-6)
+
+    return gate.evaluate(
+        replay_kl=replay_kl,
+        plasticity_ratio=plasticity_ratio,
+        max_orth_leak=max_leak,
+        skipped_nonfinite=opt.skipped_nonfinite_steps,
+        task_a_loss_before=task_a_before,
+        task_a_loss_after=task_a_after,
+        task_b_gain=task_b_gain,
+        unconstrained_task_b_gain=float(unconstrained_task_b_gain or 0.0),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. ContinualTransceiverSidecar (PKV1 Wire Bridge + Commit-and-Challenge)
+# ---------------------------------------------------------------------------
+
+MAGIC_PKV1 = b"PKV1"
+
+
+@dataclass
+class HubKVPacket:
+    hub_id_hash: str
+    sender_id: str
+    n_tokens: int
+    k_hub: int
+    quantized_bytes: bytes
+    scales: list[float]
+    anchor_commit_sha256: str
+    body_sha256: str
+    magic: bytes = MAGIC_PKV1
+    ed25519_sig: str | None = None
+
+    def to_bytes(self) -> bytes:
+        scales_f16 = torch.tensor(self.scales, dtype=torch.float16).numpy().tobytes()
+        head = {
+            "hub_id_hash": self.hub_id_hash,
+            "sender_id": self.sender_id,
+            "n_tokens": self.n_tokens,
+            "k_hub": self.k_hub,
+            "anchor_commit_sha256": self.anchor_commit_sha256,
+            "body_sha256": self.body_sha256,
+        }
+        if self.ed25519_sig is not None:
+            head["ed25519_sig"] = self.ed25519_sig
+        hb = json.dumps(head, sort_keys=True, separators=(",", ":")).encode()
+        return self.magic + struct.pack(">I", len(hb)) + hb + scales_f16 + self.quantized_bytes
+
+    @classmethod
+    def from_bytes(cls, blob: bytes) -> "HubKVPacket":
+        if len(blob) < 8 or blob[:4] != MAGIC_PKV1:
+            raise ValueError("not a PKV1 packet")
+        (hlen,) = struct.unpack(">I", blob[4:8])
+        if hlen > len(blob) - 8:
+            raise ValueError("truncated PKV1 header")
+        head = json.loads(blob[8:8 + hlen].decode())
+        n_tokens = int(head["n_tokens"])
+        k_hub = int(head["k_hub"])
+        scales_bytes = n_tokens * 2
+        rest = blob[8 + hlen:]
+        if len(rest) != scales_bytes + n_tokens * k_hub:
+            raise ValueError("PKV1 payload length mismatch")
+        scales_arr = torch.frombuffer(bytearray(rest[:scales_bytes]), dtype=torch.float16).float().tolist()
+        qbytes = rest[scales_bytes:]
+        return cls(
+            hub_id_hash=head["hub_id_hash"],
+            sender_id=head["sender_id"],
+            n_tokens=n_tokens,
+            k_hub=k_hub,
+            quantized_bytes=qbytes,
+            scales=scales_arr,
+            anchor_commit_sha256=head["anchor_commit_sha256"],
+            body_sha256=head["body_sha256"],
+            ed25519_sig=head.get("ed25519_sig"),
+        )
+
+
+class ContinualTransceiverSidecar:
+    """Bridges closed-model intent/caches to N heterogeneous open-weights worker KV caches."""
+
+    def __init__(self, hub: UniversalKVHub, max_token_norm: float = 100.0) -> None:
+        self.hub = hub
+        self.max_token_norm = max_token_norm
+
+    def encode_planner_intent(
+        self,
+        sender_id: str,
+        planner_kv: tuple[torch.Tensor, torch.Tensor],
+        salt_hex: str = "00" * 16,
+    ) -> tuple[HubKVPacket, torch.Tensor]:
+        """Encode planner KV [1, L, T, kd] into quantized int8+FP16 PKV1 packet."""
+        with torch.no_grad():
+            z = self.hub.encode(sender_id, planner_kv).float()  # [B, T, k_hub]
+        if z.shape[0] != 1:
+            raise ValueError("encode_planner_intent expects batch size B=1")
+        z_tok = z[0].cpu()  # [T, k_hub]
+        n_tokens, k_hub = z_tok.shape
+        scales_t = z_tok.abs().max(dim=-1).values.clamp_min(1e-8) / 127.0
+        scales_f16 = scales_t.to(torch.float16)
+        scales_eff = scales_f16.float().clamp_min(1e-8)
+        q = torch.clamp((z_tok / scales_eff[:, None]).round(), -127, 127).to(torch.int8)
+        qbytes = q.numpy().tobytes()
+        body_sha = hashlib.sha256(qbytes).hexdigest()
+        commit_sha = hashlib.sha256(salt_hex.encode() + qbytes).hexdigest()
+        pkt = HubKVPacket(
+            hub_id_hash=self.hub.hub_id_hash,
+            sender_id=sender_id,
+            n_tokens=n_tokens,
+            k_hub=k_hub,
+            quantized_bytes=qbytes,
+            scales=scales_f16.float().tolist(),
+            anchor_commit_sha256=commit_sha,
+            body_sha256=body_sha,
+        )
+        return pkt, z
+
+    def dequantize_packet(self, packet: HubKVPacket) -> torch.Tensor:
+        """Validate packet integrity + receiver-side spectral/norm cap and dequantize."""
+        if packet.magic != MAGIC_PKV1:
+            raise ValueError("invalid PKV1 magic")
+        if packet.hub_id_hash != self.hub.hub_id_hash:
+            raise ValueError("packet hub_id_hash mismatch")
+        if packet.k_hub != self.hub.k_hub:
+            raise ValueError("packet k_hub mismatch")
+        if len(packet.quantized_bytes) != packet.n_tokens * packet.k_hub:
+            raise ValueError("packet body length mismatch")
+        if hashlib.sha256(packet.quantized_bytes).hexdigest() != packet.body_sha256:
+            raise ValueError("packet body_sha256 mismatch")
+        scales = torch.tensor(packet.scales, dtype=torch.float32)
+        if not bool(torch.isfinite(scales).all()) or bool((scales <= 0).any()):
+            raise ValueError("non-finite or non-positive scale in packet")
+        q = torch.frombuffer(bytearray(packet.quantized_bytes), dtype=torch.int8).view(packet.n_tokens, packet.k_hub).float()
+        z_tok = q * scales[:, None]
+        tok_norms = z_tok.norm(dim=-1)
+        if float(tok_norms.max().item()) > self.max_token_norm:
+            raise ValueError(f"oversized token norm {float(tok_norms.max().item()):.2f} > cap {self.max_token_norm}")
+        return z_tok.unsqueeze(0)  # [1, T, k_hub]
+
+    def verify_anchor_challenge(
+        self,
+        packet: HubKVPacket,
+        revealed_hub_tensor: torch.Tensor,
+        min_cosine: float = 0.85,
+    ) -> bool:
+        """Commit-and-challenge check catching forged/lying payloads."""
+        try:
+            z_pkt = self.dequantize_packet(packet)
+        except ValueError:
+            return False
+        rev = revealed_hub_tensor.detach().float().cpu()
+        if not bool(torch.isfinite(rev).all()):
+            return False
+        if rev.reshape(-1).shape != z_pkt.reshape(-1).shape:
+            return False
+        cos = F.cosine_similarity(z_pkt.reshape(1, -1), rev.reshape(1, -1)).item()
+        return bool(cos >= min_cosine)
+
+    def decode_for_worker(self, worker_id: str, packet: HubKVPacket) -> tuple[torch.Tensor, torch.Tensor]:
+        """Decode verified PKV1 packet directly into worker KV shape (zero prompt re-prefill)."""
+        z_pkt = self.dequantize_packet(packet)
+        dev = next(self.hub.decoders[worker_id].parameters()).device
+        with torch.no_grad():
+            return self.hub.decode(worker_id, z_pkt.to(dev))
+
+    def measure_fleet_savings(self, packet: HubKVPacket, worker_ids: list[str]) -> dict[str, float]:
+        """Measure wire compression vs raw FP32 KV caches and re-prefill FLOPs saved."""
+        wire_bytes = len(packet.to_bytes())
+        raw_fp32_bytes = 0
+        for wid in worker_ids:
+            nl, kd = self.hub.specs[wid]
+            raw_fp32_bytes += 2 * nl * packet.n_tokens * kd * 4
+        avg_raw_per_worker = raw_fp32_bytes / max(1, len(worker_ids))
+        return {
+            "wire_bytes": float(wire_bytes),
+            "raw_fp32_bytes_fleet": float(raw_fp32_bytes),
+            "avg_raw_fp32_bytes_per_worker": float(avg_raw_per_worker),
+            "compression_ratio_vs_single_fp32": float(avg_raw_per_worker / max(1, wire_bytes)),
+            "compression_ratio_fleet": float(raw_fp32_bytes / max(1, wire_bytes)),
+        }

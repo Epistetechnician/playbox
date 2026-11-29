@@ -16,6 +16,7 @@ mod handler;
 mod host;
 mod keys;
 pub mod latent;
+pub mod leases;
 pub mod limits;
 mod link;
 pub mod manifest;
