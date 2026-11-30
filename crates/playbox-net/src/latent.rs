@@ -91,6 +91,7 @@ fn signed_text(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn signed_pkv1_text(
     hub: &str,
     src: &str,
@@ -111,7 +112,7 @@ fn signed_pkv1_text(
 }
 
 fn f16_scales_positive_finite(scales_le: &[u8]) -> bool {
-    if scales_le.is_empty() || scales_le.len() % 2 != 0 {
+    if scales_le.is_empty() || !scales_le.len().is_multiple_of(2) {
         return false;
     }
     scales_le.chunks_exact(2).all(|c| {
@@ -329,6 +330,7 @@ pub fn parse(data: &[u8]) -> Result<Envelope> {
 
 /// Build and sign a multi-token `PKV1` KV-hub envelope (compatible with Python `HubKVPacket.sign`).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn pack_pkv1_with(
     key: &ed25519_dalek::SigningKey,
     hub: &str,

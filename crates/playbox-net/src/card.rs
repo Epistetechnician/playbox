@@ -582,6 +582,7 @@ pub fn verify_operator(text: &str, sender: &str, room: &str, now_ms: u64) -> Res
 /// 3. The Ed25519 signature verifies over `abzu/ciba/approval/v2|{ciba_id}|{operator_id}|{device_id}|{factor}|{tier}|{action_digest_hex}|{issued_ms}|{expires_ms}`.
 ///
 /// Returns the matched device record JSON on success.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_operator_device_approval(
     operator_card: &Value,
     ciba_id: &str,
