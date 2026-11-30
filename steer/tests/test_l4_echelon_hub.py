@@ -289,3 +289,67 @@ def test_transceiver_sidecar_pkv1_wire_and_security():
     bad_pkt.scales = [s * 100.0 for s in bad_pkt.scales]
     with pytest.raises(ValueError, match="oversized token norm"):
         sidecar.decode_for_worker("worker_1", bad_pkt)
+
+
+def test_depth_grouped_biorth_echelon_non_divisible_layers_and_pkv1():
+    """Verify 8 depth bands x separate (K, V) sub-hubs across L=24, 30, 32, 64."""
+    torch.manual_seed(17)
+    specs_3 = {"q25_05b": (24, 8), "llama_8b": (32, 16), "q25_32b": (64, 16)}
+    specs_4 = {**specs_3, "smol_135m": (30, 12)}
+    full_4 = _make_shared_kv_dataset(seed=77, n_batch=16, n_tok=12, latent_dim=24, specs=specs_4)
+    train_3 = {k: (full_4[k][0][:12], full_4[k][1][:12]) for k in specs_3}
+    eval_4 = {k: (full_4[k][0][12:], full_4[k][1][12:]) for k in specs_4}
+
+    hub = UniversalKVHub(
+        n_depth_bands=8,
+        k_per_band=48,  # 384 total k_hub across 8 bands (24 per K/V sub-block)
+        separate_kv_bands=True,
+        variance_restore_max_gain=1.35,
+        hidden=32,
+        hub_id="depth-grouped-test",
+    )
+    info = hub.fit_ridge_spokes(train_3, ridge_lam=1e-2)
+    biorth = hub.train_spokes_biorth(train_3, steps=4, lr=1e-2, key_weight=2.0, rank=8, batch_size=6)
+    assert biorth["skipped_nonfinite"] == 0
+
+    with torch.no_grad():
+        before_32b = hub.translate("llama_8b", "q25_32b", eval_4["llama_8b"])
+        cos_8_32 = _kv_cosine(before_32b[0], before_32b[1], *eval_4["q25_32b"])
+        assert cos_8_32 >= 0.85, f"8B->32B cosine {cos_8_32:.4f} < 0.85"
+
+    # O(1) 4th-model onboarding with L=30 (non-divisible by 8) leaves existing spokes 0.0 drift
+    r2_smol = hub.fit_new_model_spoke(
+        "smol_135m",
+        (full_4["smol_135m"][0][:12], full_4["smol_135m"][1][:12]),
+        hub_latents=info["hub_latents"],
+    )
+    assert r2_smol > 0.70
+    with torch.no_grad():
+        after_32b = hub.translate("llama_8b", "q25_32b", eval_4["llama_8b"])
+        assert float((after_32b[0] - before_32b[0]).abs().max().item()) == 0.0
+        assert float((after_32b[1] - before_32b[1]).abs().max().item()) == 0.0
+        pk_smol, pv_smol = hub.translate("smol_135m", "q25_32b", eval_4["smol_135m"])
+        assert _kv_cosine(pk_smol, pv_smol, *eval_4["q25_32b"]) >= 0.85
+
+    # PKV1 wire round-trip
+    sidecar = ContinualTransceiverSidecar(hub, max_token_norm=200.0)
+    pkt, z_rev = sidecar.encode_planner_intent("q25_05b", (eval_4["q25_05b"][0][:1], eval_4["q25_05b"][1][:1]))
+    pkt_rx = HubKVPacket.from_bytes(pkt.to_bytes())
+    assert pkt_rx.k_hub == 384
+    assert sidecar.verify_anchor_challenge(pkt_rx, z_rev)
+    dk, dv = sidecar.decode_for_worker("q25_32b", pkt_rx)
+    assert dk.shape == (1, 64, 12, 16) and dv.shape == (1, 64, 12, 16)
+
+    # Expandable NullSpace-Echelon (+delta_r=20 per sub-block) continual adaptation
+    gate = DualAnytimeGate(max_replay_kl=0.02, min_plasticity_ratio=0.85, max_orth_leak=1e-5)
+    task_a = (train_3["q25_32b"][0][:4], train_3["q25_32b"][1][:4])
+    task_b = (eval_4["q25_32b"][0] + 0.35, eval_4["q25_32b"][1] - 0.25)
+    rec = continual_adapt_spoke(
+        hub, "q25_32b", task_a, task_b,
+        mode="expandable_nullspace", delta_r=20, steps=25, lr=3e-2, rank=8, gate=gate,
+    )
+    assert rec.promoted and rec.verdict == "KEEP", f"got {rec}"
+    assert rec.max_orth_leak < 1e-5
+    assert rec.replay_kl <= 0.02
+    assert rec.plasticity_ratio >= 0.85
+    assert rec.skipped_nonfinite == 0

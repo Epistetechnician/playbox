@@ -1,9 +1,9 @@
 {
   "schema": "playbox.l4_echelon_8b_32b_modal.v1",
-  "timestamp_utc": "2026-11-29T23:33:23Z",
-  "gpu": "NVIDIA H100 80GB HBM3",
-  "total_vram_gib": 79.19,
-  "peak_vram_gib": 68.71,
+  "timestamp_utc": "2026-11-30T12:27:10Z",
+  "gpu": "NVIDIA H200",
+  "total_vram_gib": 139.81,
+  "peak_vram_gib": 93.17,
   "dtype": "torch.bfloat16",
   "models": {
     "qwen25_05b": {
@@ -32,73 +32,77 @@
     }
   },
   "hub_training": {
-    "k_hub": 512,
-    "n_groups": 4,
-    "n_train_docs": 80,
+    "k_hub": 2048,
+    "n_depth_bands": 8,
+    "k_per_band": 256,
+    "separate_kv_bands": true,
+    "n_groups": 8,
+    "n_train_docs": 512,
     "n_grid_tokens": 64,
+    "n_aligned_token_vectors": 32768,
     "ridge_r2": {
-      "qwen25_05b": 0.993,
-      "llama31_8b": 0.8924,
-      "qwen25_32b": 0.7995
+      "qwen25_05b": 0.9943,
+      "llama31_8b": 0.893,
+      "qwen25_32b": 0.794
     },
     "biorth_skipped_nonfinite_batches": 0,
-    "biorth_max_residual_smax": 3.494054,
-    "fit_wall_sec": 210.73
+    "biorth_max_residual_smax": 6.213915,
+    "fit_wall_sec": 73.806
   },
   "fourth_model_o1_onboarding": {
     "hf_id": "HuggingFaceTB/SmolLM2-135M",
-    "held_in_r2": 0.834,
+    "held_in_r2": 0.805,
     "existing_05b_8b_32b_spokes_max_abs_drift": 0.0
   },
   "heldout_wikitext_eval_into_qwen25_32b": {
     "llama31_8b_to_qwen25_32b": {
       "n_eval_docs": 20,
       "ctx_tokens": 64,
-      "cont_tokens": 48,
+      "cont_tokens": 44,
       "edge_k": 4,
-      "nll_no_context": 3.2963,
-      "nll_full_context": 2.783,
-      "nll_mapped_kv": 3.14,
-      "nll_retention": 0.3045,
-      "teacher_kl": 0.7466
+      "nll_no_context": 3.2216,
+      "nll_full_context": 2.7432,
+      "nll_mapped_kv": 3.0763,
+      "nll_retention": 0.3037,
+      "teacher_kl": 0.6483
     },
     "qwen25_05b_sidecar_pkv1_to_qwen25_32b": {
       "n_eval_docs": 20,
       "ctx_tokens": 64,
-      "cont_tokens": 48,
+      "cont_tokens": 44,
       "edge_k": 4,
-      "nll_no_context": 3.2963,
-      "nll_full_context": 2.783,
-      "nll_mapped_kv": 3.1991,
-      "nll_retention": 0.1893,
-      "teacher_kl": 0.813,
-      "pkv1_bytes_total": 663200,
+      "nll_no_context": 3.2216,
+      "nll_full_context": 2.7432,
+      "nll_mapped_kv": 3.072,
+      "nll_retention": 0.3127,
+      "teacher_kl": 0.6714,
+      "pkv1_bytes_total": 2629300,
       "raw_receiver_32b_kv_bf16_bytes": 335544320,
-      "compression_ratio_vs_32b_bf16_kv": 505.95
+      "compression_ratio_vs_32b_bf16_kv": 127.62
     }
   },
   "continual_nullspace_adaptation_qwen25_32b": {
     "expand_rank_delta_r": 64,
-    "verdict": "REJECT_PLASTICITY_STARVED",
+    "verdict": "REJECT_DRIFT",
     "promoted": false,
-    "fp32_pre_polar_anchor_leak_frob": 1.554715261066279e-07,
-    "replay_kl_proxy": 0.019780771806836128,
-    "plasticity_ratio": 0.8066716497558427,
+    "fp32_pre_polar_anchor_leak_frob": 1.391743152163994e-07,
+    "replay_kl_proxy": 0.04401449114084244,
+    "plasticity_ratio": 1.0739511112403792,
     "skipped_nonfinite": 0
   },
   "swarm_broadcast_20_workers_4096tok_qwen25_32b": {
     "n_workers": 20,
     "context_tokens": 4096,
-    "pkv1_wire_bytes": 2105610,
+    "pkv1_wire_bytes": 8397067,
     "raw_32b_bf16_kv_bytes": 1073741824,
-    "wire_compression_vs_raw_32b_kv_x": 509.94,
-    "text_reprefill_20_workers_sec": 10.2094,
-    "sidecar_pkv1_broadcast_20_workers_sec": 0.6696,
-    "wall_speedup_x": 15.25,
-    "est_usd_per_1k_broadcasts_text_h100": 11.202,
-    "est_usd_per_1k_broadcasts_echelon_h100": 0.735
+    "wire_compression_vs_raw_32b_kv_x": 127.87,
+    "text_reprefill_20_workers_sec": 10.2906,
+    "sidecar_pkv1_broadcast_20_workers_sec": 0.7824,
+    "wall_speedup_x": 13.15,
+    "est_usd_per_1k_broadcasts_text_h100": 11.291,
+    "est_usd_per_1k_broadcasts_echelon_h100": 0.859
   },
-  "total_wall_sec": 313.53,
-  "est_modal_run_cost_usd": 0.344,
-  "receipt_sha256": "238ed9823bd66c2bf9564c8eba1d0fcbe422cec1f1b54355f8aa62d473284eb4"
+  "total_wall_sec": 217.72,
+  "est_modal_run_cost_usd": 0.239,
+  "receipt_sha256": "b1ecfdb09d20aedb3a1deb399c68f22842e65985d015ab946651d6981d4ae0bb"
 }

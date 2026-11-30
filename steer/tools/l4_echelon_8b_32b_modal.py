@@ -38,17 +38,28 @@ image = (
 
 @app.function(
     image=image,
-    gpu=["H100", "A100-80GB"],
+    gpu=["H200", "H100"],
     volumes={"/vol": vol},
     memory=65536,
     timeout=3600,
 )
-def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, biorth_steps: int = 36) -> dict[str, Any]:
+def run_8b_32b_echelon(
+    n_train: int = 512,
+    n_eval: int = 20,
+    n_grid: int = 64,
+    biorth_steps: int = 24,
+    n_depth_bands: int = 8,
+    k_band: int = 512,
+    delta_r: int = 64,
+    kl_steps: int = 120,
+    n_kl_train: int = 192,
+) -> dict[str, Any]:
     import gc
     import os
     import sys
     import time
 
+    os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
     os.environ["HF_HOME"] = "/vol"
     os.environ["HF_HUB_CACHE"] = "/vol/hub"
     sys.path.insert(0, "/root/svc")
@@ -97,7 +108,16 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
 
     # Build canonical n_grid character spans using Qwen2.5-32B tokenizer (0 VRAM)
     tok32 = AutoTokenizer.from_pretrained(local_paths["qwen25_32b"], local_files_only=True)
-    raw_train, raw_val = _load_real_prose_corpus(min_chars=650)
+    raw_train, raw_val = _load_real_prose_corpus(min_chars=500)
+    if len(raw_train) < n_train * 2:
+        val_set = set(raw_val)
+        seen = set(raw_train)
+        for p in S.wiki_texts("wikitext-103-raw-v1", "train", min_chars=500):
+            if p not in val_set and p not in seen:
+                raw_train.append(p)
+                seen.add(p)
+            if len(raw_train) >= n_train * 2:
+                break
 
     def _split_doc(doc: str) -> tuple[str, str]:
         cut = int(len(doc) * 0.62)
@@ -105,12 +125,16 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
         cut = sp if sp != -1 else cut
         return doc[:cut].strip(), doc[cut:].strip()
 
-    train_candidates = [_split_doc(d)[0] for d in raw_train[: n_train * 3]]
-    r_ids_tr, r_offs_tr = S.encode_many(tok32, train_candidates, max_len=256)
-    valid_tr = [i for i, ids in enumerate(r_ids_tr) if len(ids) >= n_grid][:n_train]
-    train_contexts = [train_candidates[i] for i in valid_tr]
+    train_pairs_all = [_split_doc(d) for d in raw_train[: n_train * 4]]
+    r_ids_tr, r_offs_tr = S.encode_many(tok32, [c for c, _ in train_pairs_all], max_len=256)
+    c_ids_tr, _ = S.encode_many(tok32, [" " + q for _, q in train_pairs_all], max_len=96)
+    valid_tr = [i for i in range(len(train_pairs_all)) if len(r_ids_tr[i]) >= n_grid and len(c_ids_tr[i]) >= 32][:n_train]
+    assert len(valid_tr) >= n_train, f"Need >= {n_train} valid train docs, got {len(valid_tr)}"
+    train_contexts = [train_pairs_all[i][0] for i in valid_tr]
     ref_offs_tr = [r_offs_tr[i][:n_grid] for i in valid_tr]
     trimmed_train_ctx = [train_contexts[b][: int(ref_offs_tr[b][-1, 1])] for b in range(len(valid_tr))]
+    kl_r_ids = torch.tensor([r_ids_tr[i][:n_grid] for i in valid_tr[:n_kl_train]], dtype=torch.long)
+    kl_c_ids = torch.tensor([c_ids_tr[i][:32] for i in valid_tr[:n_kl_train]], dtype=torch.long)
 
     eval_pairs_all = [_split_doc(d) for d in raw_val[: n_eval * 5]]
     r_eval_ids, r_eval_offs = S.encode_many(tok32, [c for c, _ in eval_pairs_all], max_len=256)
@@ -177,7 +201,7 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
     m8, tok8, d8 = _load_gpu(local_paths["llama31_8b"])
     model_dims["llama31_8b"] = d8
     g8 = S.GrabB(m8)
-    kv_train["llama31_8b"] = _extract_batched(m8, g8, tok8, trimmed_train_ctx, ref_offs_tr, bs=8)
+    kv_train["llama31_8b"] = _extract_batched(m8, g8, tok8, trimmed_train_ctx, ref_offs_tr, bs=16)
     kv_eval_8 = _extract_aligned_pre_rope_kv(m8, g8, tok8, trimmed_eval_ctx, eval_r_offs_grid, n_grid, device)
     kv_eval_8 = (kv_eval_8[0].cpu(), kv_eval_8[1].cpu())
     g8.close()
@@ -199,7 +223,7 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
     m32, tok32_loaded, d32 = _load_gpu(local_paths["qwen25_32b"])
     model_dims["qwen25_32b"] = d32
     g32 = S.GrabB(m32)
-    kv_train["qwen25_32b"] = _extract_batched(m32, g32, tok32_loaded, trimmed_train_ctx, ref_offs_tr, bs=4)
+    kv_train["qwen25_32b"] = _extract_batched(m32, g32, tok32_loaded, trimmed_train_ctx, ref_offs_tr, bs=8)
 
     domain_texts = [
         (
@@ -218,21 +242,38 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
     m32.cpu()
     torch.cuda.empty_cache()
 
-    # Fit 3-tier UniversalKVHub (0.5B + 8B Llama + 32B Qwen) ON H100 CUDA Tensor Cores
-    print("[5/6] Fitting UniversalKVHub(k_hub=512) + BiOrthNullSpaceOptimizer on H100 CUDA...", flush=True)
+    # Fit 3-tier Depth-Grouped UniversalKVHub (0.5B + 8B Llama + 32B Qwen) ON H100 CUDA Tensor Cores
+    print(
+        f"[5/6] Fitting Depth-Grouped UniversalKVHub({n_depth_bands} bands x k={k_band}, separate_kv_bands=True) "
+        f"+ BiOrthNullSpaceOptimizer on {len(trimmed_train_ctx)} docs ({len(trimmed_train_ctx) * n_grid} tokens)...",
+        flush=True,
+    )
     kv_train_gpu = {
         mid: (kv_train[mid][0].to(device), kv_train[mid][1].to(device))
         for mid in ("qwen25_05b", "llama31_8b", "qwen25_32b")
     }
     del kv_train
     gc.collect()
-    hub = UniversalKVHub(k_hub=512, n_groups=4, hidden=256, hub_id="playbox-8b-32b-echelon-v1")
+    hub = UniversalKVHub(
+        n_depth_bands=n_depth_bands,
+        k_per_band=k_band,
+        separate_kv_bands=True,
+        variance_restore_max_gain=1.35,
+        hidden=256,
+        hub_id="playbox-8b-32b-echelon-v1",
+    )
+    kv_train_fit = {
+        mid: (kv_train_gpu[mid][0][:, :, 1:, :], kv_train_gpu[mid][1][:, :, 1:, :])
+        for mid in ("qwen25_05b", "llama31_8b", "qwen25_32b")
+    }
     t_fit0 = time.perf_counter()
-    ridge_res = hub.fit_ridge_spokes(kv_train_gpu, ridge_lam=2e-2)
-    biorth_res = hub.train_spokes_biorth(kv_train_gpu, steps=24, lr=1.5e-2, key_weight=2.0, rank=16)
+    ridge_res = hub.fit_ridge_spokes(kv_train_fit, ridge_lam=2e-3)
+    biorth_res = hub.train_spokes_biorth(
+        kv_train_fit, steps=biorth_steps, lr=1.5e-2, key_weight=2.0, rank=16, batch_size=128
+    )
     fit_wall_s = time.perf_counter() - t_fit0
     assert biorth_res["skipped_nonfinite"] == 0, f"Expected 0 non-finite batches, got {biorth_res}"
-    print(f"    -> Hub fit + 24 BiOrth steps finished in {fit_wall_s:.2f}s (0 skipped batches)", flush=True)
+    print(f"    -> Hub fit + {biorth_steps} BiOrth steps finished in {fit_wall_s:.2f}s (0 skipped batches)", flush=True)
 
     # Verify O(1) 4th-model spoke onboarding with 0.0 drift on 0.5B / 8B / 32B spokes
     snap_before = {
@@ -241,9 +282,9 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
     }
     r2_smol = hub.fit_new_model_spoke(
         "smollm2_135m",
-        (kv_train_smol[0].to(device), kv_train_smol[1].to(device)),
+        (kv_train_smol[0][:, :, 1:, :].to(device), kv_train_smol[1][:, :, 1:, :].to(device)),
         hub_latents=ridge_res["hub_latents"].to(device),
-        ridge_lam=2e-2,
+        ridge_lam=2e-3,
     )
     max_existing_drift = max(
         float((hub.decoders[mid].state_dict()[k] - snap_before[mid][k]).abs().max().item())
@@ -260,33 +301,105 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
         for p in (blk.w_in.weight, blk.w_out.weight)
     )
 
-    # --- Expandable NullSpace-Echelon (+delta_r=64) Continual Adaptation on Qwen2.5-32B Spoke ---
-    print("[6/6] Running Expandable NullSpace-Echelon (+delta_r=64) on 32B spoke + 4096-tok 20-worker fan-out...", flush=True)
+    # --- Stage-2 BiOrth Teacher-KL Distillation on 32B Receiver + Expandable NullSpace-Echelon (+delta_r=64) ---
+    print(f"[6/6] Stage-2 BiOrth Teacher-KL ({kl_steps} steps on {n_kl_train} train docs) + NullSpace-Echelon (+delta_r={delta_r})...", flush=True)
     ridge_r2_map = {k: round(v, 4) for k, v in ridge_res["r2_by_model"].items()}
-    task_a_32b_gpu = (kv_train_gpu["qwen25_32b"][0][:24], kv_train_gpu["qwen25_32b"][1][:24])
-    del kv_train_gpu, ridge_res
+    task_a_32b_cpu = (kv_train_gpu["qwen25_32b"][0][:32].cpu(), kv_train_gpu["qwen25_32b"][1][:32].cpu())
+    with torch.no_grad():
+        z_kl_8b = hub.encode("llama31_8b", (kv_train_gpu["llama31_8b"][0][:n_kl_train], kv_train_gpu["llama31_8b"][1][:n_kl_train])).cpu()
+        z_kl_05b = hub.encode("qwen25_05b", (kv_train_gpu["qwen25_05b"][0][:n_kl_train], kv_train_gpu["qwen25_05b"][1][:n_kl_train])).cpu()
+    del kv_train_gpu, kv_train_fit, ridge_res
+    # Park non-32B spokes on CPU so m32 (65.4 GiB) + dec32 fit comfortably in 80 GiB H100
+    hub.encoders.cpu()
+    for mid in list(hub.decoders.keys()):
+        if mid != "qwen25_32b":
+            hub.decoders[mid].cpu()
+    gc.collect()
     torch.cuda.empty_cache()
 
+    # Bring m32 back onto GPU for Stage-2 Teacher-KL distillation + held-out WikiText eval + 4096-token timing!
+    m32.to(device)
+    torch.cuda.empty_cache()
+
+    # Pre-extract real 32B context KV & teacher logits on raw_train docs ONLY (zero overlap with raw_val!)
+    kl_rk_list, kl_rv_list, kl_tlogits_list = [], [], []
+    with torch.no_grad():
+        for i0 in range(0, n_kl_train, 8):
+            rb = kl_r_ids[i0 : i0 + 8].to(device)
+            cb = kl_c_ids[i0 : i0 + 8].to(device)
+            rm_b = torch.ones_like(rb, dtype=torch.bool)
+            cm_b = torch.ones_like(cb, dtype=torch.bool)
+            m32(input_ids=rb, attention_mask=rm_b.long(), use_cache=False)
+            rk_b, rv_b = g32.stack()
+            g32.k.clear()
+            g32.v.clear()
+            bt_b = {"r_ids": rb, "r_mask": rm_b, "c_ids": cb, "c_mask": cm_b}
+            ctx_m, ids_b, in_m, _ = V.with_edge(bt_b, 4)
+            t_logits_b = V.logits_with(m32, (rk_b, rv_b), ctx_m, ids_b, in_m, d32)
+            kl_rk_list.append(rk_b.cpu())
+            kl_rv_list.append(rv_b.cpu())
+            kl_tlogits_list.append(t_logits_b.cpu())
+    kl_rk = torch.cat(kl_rk_list, dim=0)
+    kl_rv = torch.cat(kl_rv_list, dim=0)
+    kl_tlogits = torch.cat(kl_tlogits_list, dim=0)
+    del kl_rk_list, kl_rv_list, kl_tlogits_list
+    torch.cuda.empty_cache()
+
+    t_kl0 = time.perf_counter()
+    kl_res = hub.distill_receiver_spoke_kl(
+        receiver_id="qwen25_32b",
+        receiver_model=m32,
+        receiver_dims=d32,
+        sender_latents=[z_kl_8b, z_kl_05b],
+        real_kv=(kl_rk, kl_rv),
+        r_ids=kl_r_ids,
+        c_ids=kl_c_ids,
+        teacher_logits=kl_tlogits,
+        logits_with_fn=V.logits_with,
+        with_edge_fn=V.with_edge,
+        masked_kl_fn=V.masked_kl,
+        edge_k=4,
+        steps=kl_steps,
+        batch_size=4,
+        grad_accum=2,
+        lr=1.5e-2,
+        rank=16,
+        mse_weight=0.02,
+    )
+    kl_wall_s = time.perf_counter() - t_kl0
+    assert kl_res["skipped_nonfinite"] == 0, f"Expected 0 non-finite Stage-2 KL batches, got {kl_res}"
+    print(f"    -> Stage-2 KL BiOrth ({kl_steps} steps) finished in {kl_wall_s:.2f}s (loss {kl_res['losses'][0]:.4f} -> {kl_res['losses'][-1]:.4f}, 0 skipped)", flush=True)
+    del z_kl_8b, z_kl_05b, kl_rk, kl_rv, kl_tlogits
+    torch.cuda.empty_cache()
+
+    if total_vram_gb < 100.0:
+        m32.cpu()
+        torch.cuda.empty_cache()
+    hub.encoders["qwen25_32b"].to(device)
     gate_32b = DualAnytimeGate(max_replay_kl=0.02, min_plasticity_ratio=0.85, max_orth_leak=1e-5)
     adapt_32b = continual_adapt_spoke(
         hub=hub,
         model_id="qwen25_32b",
-        task_a_anchors=task_a_32b_gpu,
+        task_a_anchors=(task_a_32b_cpu[0].to(device), task_a_32b_cpu[1].to(device)),
         task_b_caches=(dk32.to(device), dv32.to(device)),
         mode="expandable_nullspace",
-        delta_r=64,
-        steps=24,
-        lr=2e-2,
+        delta_r=delta_r,
+        anchor_tail_damp=28.0,
+        steps=28,
+        lr=2.5e-2,
         rank=16,
         gate=gate_32b,
     )
-    del task_a_32b_gpu, dk32, dv32
+    del task_a_32b_cpu, dk32, dv32
     gc.collect()
     torch.cuda.empty_cache()
-
-    # Bring m32 back onto H100 GPU for held-out WikiText continuation eval + 4096-token timing!
-    m32.to(device)
-    torch.cuda.empty_cache()
+    if total_vram_gb < 100.0:
+        m32.to(device)
+        torch.cuda.empty_cache()
+    # Move encoders & 0.5B/8B spokes back to GPU for held-out eval
+    hub.encoders.to(device)
+    for mid in ("qwen25_05b", "llama31_8b"):
+        hub.decoders[mid].to(device)
 
     # Evaluate held-out WikiText continuation NLL directly inside Qwen2.5-32B-Instruct!
     sidecar = ContinualTransceiverSidecar(hub, max_token_norm=2000.0)
@@ -386,13 +499,21 @@ def run_8b_32b_echelon(n_train: int = 80, n_eval: int = 20, n_grid: int = 64, bi
         "dtype": "torch.bfloat16",
         "models": {mid: {"hf_id": repos[mid], **model_dims[mid]} for mid in ("qwen25_05b", "llama31_8b", "qwen25_32b")},
         "hub_training": {
-            "k_hub": 512,
-            "n_groups": 4,
+            "k_hub": hub.k_hub,
+            "n_depth_bands": n_depth_bands,
+            "k_per_band": k_band,
+            "separate_kv_bands": True,
+            "n_groups": n_depth_bands,
             "n_train_docs": len(trimmed_train_ctx),
             "n_grid_tokens": n_grid,
+            "n_aligned_token_vectors": len(trimmed_train_ctx) * n_grid,
             "ridge_r2": ridge_r2_map,
-            "biorth_skipped_nonfinite_batches": biorth_res["skipped_nonfinite"],
+            "biorth_skipped_nonfinite_batches": biorth_res["skipped_nonfinite"] + kl_res["skipped_nonfinite"],
             "biorth_max_residual_smax": round(max_spoke_smax, 6),
+            "stage2_kl_steps": kl_steps,
+            "stage2_kl_loss_start": round(kl_res["losses"][0], 4),
+            "stage2_kl_loss_end": round(kl_res["losses"][-1], 4),
+            "stage2_kl_wall_sec": round(kl_wall_s, 3),
             "fit_wall_sec": round(fit_wall_s, 3),
         },
         "fourth_model_o1_onboarding": {
