@@ -1,0 +1,23 @@
+when:
+  - event: push
+    branch: main
+  - event: [pull_request, manual]
+
+steps:
+  - name: security-and-secrets
+    image: zricethezav/gitleaks:latest
+    commands:
+      - gitleaks detect --no-banner --redact --source .
+
+  - name: rust-workspace-and-latent
+    image: rust:1-bookworm
+    commands:
+      - cargo test -p playbox-net --test latent --quiet
+      - cargo test --workspace --quiet
+
+  - name: python-steer-and-lint
+    image: python:3.12-slim
+    commands:
+      - pip install -q ruff pytest
+      - ruff check --no-cache .
+      - PYTHONPATH=steer pytest --noconftest -q steer/tests/test_l4_echelon_hub.py
