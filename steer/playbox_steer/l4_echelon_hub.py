@@ -1126,7 +1126,7 @@ def continual_adapt_spoke(
             max_leak = max(bank.max_anchor_leak() for bank in added_banks)
 
         plasticity_ratio = task_b_gain / max(unconstrained_task_b_gain or 1e-6, 1e-6)
-        return gate.evaluate(
+        receipt = gate.evaluate(
             replay_kl=replay_kl,
             plasticity_ratio=plasticity_ratio,
             max_orth_leak=max_leak,
@@ -1136,6 +1136,10 @@ def continual_adapt_spoke(
             task_b_gain=task_b_gain,
             unconstrained_task_b_gain=float(unconstrained_task_b_gain or 0.0),
         )
+        if not receipt.promoted:
+            for g in range(dec.n_blocks):
+                del dec.orth_banks[g][-1]
+        return receipt
 
     # Build orthonormal basis Q per group on z_a (for w_in) and gelu(w_in(z_a)) (for w_out)
     replay_bases: dict[int, torch.Tensor] = {}
@@ -1156,9 +1160,11 @@ def continual_adapt_spoke(
             replay_bases[id(blk.w_in.weight)] = Q_in
             replay_bases[id(blk.w_out.weight)] = Q_out
 
-    # Snapshot initial weights to measure exact orthogonal leak ||Delta_W @ Q||_F
+    # Snapshot initial weights to measure exact orthogonal leak ||Delta_W @ Q||_F and enable atomic rollback
     w_in_init = {g: blk.w_in.weight.detach().clone() for g, blk in enumerate(dec.res_blocks)}
     w_out_init = {g: blk.w_out.weight.detach().clone() for g, blk in enumerate(dec.res_blocks)}
+    b_in_init = {g: blk.w_in.bias.detach().clone() for g, blk in enumerate(dec.res_blocks) if blk.w_in.bias is not None}
+    b_out_init = {g: blk.w_out.bias.detach().clone() for g, blk in enumerate(dec.res_blocks) if blk.w_out.bias is not None}
 
     # Only adapt decoder residual blocks (and freeze biases under nullspace protection so Task-A stays invariant)
     adapt_params = []
@@ -1199,7 +1205,7 @@ def continual_adapt_spoke(
         unconstrained_task_b_gain = max(task_b_gain, 1e-6)
     plasticity_ratio = task_b_gain / max(unconstrained_task_b_gain or 1e-6, 1e-6)
 
-    return gate.evaluate(
+    receipt = gate.evaluate(
         replay_kl=replay_kl,
         plasticity_ratio=plasticity_ratio,
         max_orth_leak=max_leak,
@@ -1209,6 +1215,16 @@ def continual_adapt_spoke(
         task_b_gain=task_b_gain,
         unconstrained_task_b_gain=float(unconstrained_task_b_gain or 0.0),
     )
+    if not receipt.promoted:
+        with torch.no_grad():
+            for g, blk in enumerate(dec.res_blocks):
+                blk.w_in.weight.copy_(w_in_init[g])
+                blk.w_out.weight.copy_(w_out_init[g])
+                if g in b_in_init and blk.w_in.bias is not None:
+                    blk.w_in.bias.copy_(b_in_init[g])
+                if g in b_out_init and blk.w_out.bias is not None:
+                    blk.w_out.bias.copy_(b_out_init[g])
+    return receipt
 
 
 # ---------------------------------------------------------------------------
