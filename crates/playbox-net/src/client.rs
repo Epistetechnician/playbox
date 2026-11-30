@@ -235,6 +235,23 @@ impl Client {
         )
     }
 
+    /// A signed operator card (`::pbx operator ...`) for this member, bound to the host room it is connected to.
+    pub fn signed_operator_card(
+        &self,
+        f: &crate::card::OperatorFields,
+        ttl_ms: u64,
+    ) -> Result<String, String> {
+        let sk = self.endpoint.secret_key().clone();
+        crate::card::build_operator(
+            &self.conn.remote_id().to_string(),
+            self.endpoint.id().as_bytes(),
+            f,
+            crate::chat::now_ms(),
+            ttl_ms,
+            |m| sk.sign(m).to_bytes(),
+        )
+    }
+
     /// Connect to `addr` and attach a previously persisted member `grant` without spending a new invite.
     ///
     /// # Errors

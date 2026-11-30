@@ -1034,6 +1034,24 @@ impl Host {
         )
     }
 
+    /// A signed operator card (`::pbx operator ...`) for this room host, listing its enrolled approval devices and account links.
+    pub fn signed_operator_card(
+        &self,
+        f: &crate::card::OperatorFields,
+        ttl_ms: u64,
+    ) -> Result<String, String> {
+        let ep = self.router.endpoint();
+        let sk = ep.secret_key().clone();
+        crate::card::build_operator(
+            &ep.id().to_string(),
+            ep.id().as_bytes(),
+            f,
+            crate::chat::now_ms(),
+            ttl_ms,
+            |m| sk.sign(m).to_bytes(),
+        )
+    }
+
     /// A launch record for a current member, signed by this host: it says the host started that key with this harness, model and image.
     ///
     /// # Errors
