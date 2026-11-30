@@ -50,7 +50,7 @@ def run_8b_32b_echelon(
     biorth_steps: int = 24,
     n_depth_bands: int = 8,
     k_band: int = 512,
-    delta_r: int = 64,
+    delta_r: int = 128,
     kl_steps: int = 120,
     n_kl_train: int = 192,
 ) -> dict[str, Any]:
@@ -529,7 +529,7 @@ def run_8b_32b_echelon(
             },
         },
         "continual_nullspace_adaptation_qwen25_32b": {
-            "expand_rank_delta_r": 64,
+            "expand_rank_delta_r": delta_r,
             "verdict": adapt_32b.verdict,
             "promoted": adapt_32b.promoted,
             "fp32_pre_polar_anchor_leak_frob": adapt_32b.max_orth_leak,

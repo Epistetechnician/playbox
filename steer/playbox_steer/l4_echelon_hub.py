@@ -1047,7 +1047,7 @@ def continual_adapt_spoke(
         # in homogeneous coordinates [z_g, 1] so Task-A affine span stays invariant while Task-B
         # captures both affine mean shifts and nonlinear residual structure.
         Q_hom_list: list[torch.Tensor] = []
-        k_hom = k_rep if k_rep is not None else max(4, min(delta_r // 2, int(0.20 * (d_g + 1))))
+        k_hom = k_rep if k_rep is not None else max(4, min(32, delta_r // 2, int(0.20 * (d_g + 1))))
         with torch.no_grad():
             base_bk, base_bv = dec(z_b)
             for g in range(dec.n_blocks):
@@ -1218,6 +1218,25 @@ def continual_adapt_spoke(
 MAGIC_PKV1 = b"PKV1"
 
 
+def _signed_pkv1_text(
+    hub: str,
+    src: str,
+    n_tokens: int,
+    k: int,
+    scales_blake3: str,
+    body_blake3: str,
+    signer: str,
+    commit: str | None = None,
+) -> bytes:
+    base = (
+        f"playbox.pkv1.v1\nhub {hub}\nsrc {src}\nn_tokens {n_tokens}\n"
+        f"k {k}\nscales {scales_blake3}\nbody {body_blake3}\nsigner {signer}\n"
+    )
+    if commit:
+        base += f"commit {commit}\n"
+    return base.encode()
+
+
 @dataclass
 class HubKVPacket:
     hub_id_hash: str
@@ -1230,6 +1249,72 @@ class HubKVPacket:
     body_sha256: str
     magic: bytes = MAGIC_PKV1
     ed25519_sig: str | None = None
+    signer: str | None = None
+    scales_blake3: str | None = None
+    body_blake3: str | None = None
+    commit: str | None = None
+
+    def sign(self, private_key: object, commit: str | None = None) -> "HubKVPacket":
+        """Sign this PKV1 packet with a member's Ed25519 room key for `playbox-net` `Op::Latent` broadcast."""
+        import blake3
+        from cryptography.hazmat.primitives import serialization
+
+        scales_f16 = torch.tensor(self.scales, dtype=torch.float16).numpy().tobytes()
+        self.scales_blake3 = blake3.blake3(scales_f16).hexdigest()
+        self.body_blake3 = blake3.blake3(self.quantized_bytes).hexdigest()
+        self.commit = commit if commit is not None else self.anchor_commit_sha256
+        self.signer = (
+            private_key.public_key()
+            .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+            .hex()
+        )
+        msg = _signed_pkv1_text(
+            self.hub_id_hash,
+            self.sender_id,
+            self.n_tokens,
+            self.k_hub,
+            self.scales_blake3,
+            self.body_blake3,
+            self.signer,
+            self.commit,
+        )
+        self.ed25519_sig = private_key.sign(msg).hex()
+        return self
+
+    def verify_signature(self, trusted_signers: set[str] | None = None) -> bool:
+        """Verify the Ed25519 signature and BLAKE3 payload hashes (matching `crates/playbox-net/src/latent.rs`)."""
+        import blake3
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+
+        if not self.signer or not self.ed25519_sig or not self.scales_blake3 or not self.body_blake3:
+            raise ValueError("PKV1 packet is missing room signature metadata")
+        if trusted_signers is not None and self.signer not in trusted_signers:
+            raise ValueError("PKV1 signer is not in trusted_signers")
+        scales_f16 = torch.tensor(self.scales, dtype=torch.float16).numpy().tobytes()
+        if blake3.blake3(scales_f16).hexdigest() != self.scales_blake3:
+            raise ValueError("PKV1 scales_blake3 mismatch")
+        if blake3.blake3(self.quantized_bytes).hexdigest() != self.body_blake3:
+            raise ValueError("PKV1 body_blake3 mismatch")
+        commit = self.commit if self.commit is not None else self.anchor_commit_sha256
+        msg = _signed_pkv1_text(
+            self.hub_id_hash,
+            self.sender_id,
+            self.n_tokens,
+            self.k_hub,
+            self.scales_blake3,
+            self.body_blake3,
+            self.signer,
+            commit,
+        )
+        try:
+            Ed25519PublicKey.from_public_bytes(bytes.fromhex(self.signer)).verify(
+                bytes.fromhex(self.ed25519_sig),
+                msg,
+            )
+        except (ValueError, InvalidSignature) as exc:
+            raise ValueError("invalid PKV1 Ed25519 signature") from exc
+        return True
 
     def to_bytes(self) -> bytes:
         scales_f16 = torch.tensor(self.scales, dtype=torch.float16).numpy().tobytes()
@@ -1243,6 +1328,14 @@ class HubKVPacket:
         }
         if self.ed25519_sig is not None:
             head["ed25519_sig"] = self.ed25519_sig
+        if self.signer is not None:
+            head["signer"] = self.signer
+        if self.scales_blake3 is not None:
+            head["scales_blake3"] = self.scales_blake3
+        if self.body_blake3 is not None:
+            head["body_blake3"] = self.body_blake3
+        if self.commit is not None:
+            head["commit"] = self.commit
         hb = json.dumps(head, sort_keys=True, separators=(",", ":")).encode()
         return self.magic + struct.pack(">I", len(hb)) + hb + scales_f16 + self.quantized_bytes
 
@@ -1272,6 +1365,10 @@ class HubKVPacket:
             anchor_commit_sha256=head["anchor_commit_sha256"],
             body_sha256=head["body_sha256"],
             ed25519_sig=head.get("ed25519_sig"),
+            signer=head.get("signer"),
+            scales_blake3=head.get("scales_blake3"),
+            body_blake3=head.get("body_blake3"),
+            commit=head.get("commit"),
         )
 
 
@@ -1377,3 +1474,35 @@ class ContinualTransceiverSidecar:
             "compression_ratio_vs_single_fp32": float(avg_raw_per_worker / max(1, wire_bytes)),
             "compression_ratio_fleet": float(raw_fp32_bytes / max(1, wire_bytes)),
         }
+
+    def broadcast_to_room(
+        self,
+        member: object,
+        private_key: object,
+        sender_id: str,
+        planner_kv: tuple[torch.Tensor, torch.Tensor],
+        salt_hex: str = "00" * 16,
+        commit: str | None = None,
+    ) -> tuple[int, HubKVPacket, torch.Tensor]:
+        """Encode planner KV, sign PKV1 with the member's Ed25519 key, and post via `playbox-net` room `Op::Latent`."""
+        pkt, z_true = self.encode_planner_intent(sender_id, planner_kv, salt_hex=salt_hex)
+        pkt.sign(private_key, commit=commit)
+        seq = member.send(pkt.to_bytes())
+        return seq, pkt, z_true
+
+    def pull_and_decode_from_room(
+        self,
+        member: object,
+        worker_id: str,
+        since: int = 0,
+        trusted_signers: set[str] | None = None,
+    ) -> tuple[list[tuple[int, HubKVPacket, tuple[torch.Tensor, torch.Tensor]]], int]:
+        """Pull verified `PKV1` envelopes from a `playbox-net` room and decode each into `worker_id` KV tensors."""
+        items, next_cursor = member.pull(self.hub.hub_id_hash, since=since)
+        decoded: list[tuple[int, HubKVPacket, tuple[torch.Tensor, torch.Tensor]]] = []
+        for it in items:
+            pkt = HubKVPacket.from_bytes(it["envelope"])
+            pkt.verify_signature(trusted_signers=trusted_signers)
+            kv = self.decode_for_worker(worker_id, pkt)
+            decoded.append((int(it["seq"]), pkt, kv))
+        return decoded, int(next_cursor)

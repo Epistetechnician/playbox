@@ -290,6 +290,48 @@ def test_transceiver_sidecar_pkv1_wire_and_security():
     with pytest.raises(ValueError, match="oversized token norm"):
         sidecar.decode_for_worker("worker_1", bad_pkt)
 
+    # Signed PKV1 room broadcast + worker pull/decode round-trip (matches Rust `latent::parse_pkv1`)
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    priv = Ed25519PrivateKey.from_private_bytes(bytes([7]) * 32)
+    pub_hex = priv.public_key().public_bytes(
+        serialization.Encoding.Raw,
+        serialization.PublicFormat.Raw,
+    ).hex()
+
+    class _MockRoomMember:
+        def __init__(self) -> None:
+            self.mailbox: list[bytes] = []
+
+        def send(self, envelope: bytes) -> int:
+            self.mailbox.append(envelope)
+            return len(self.mailbox)
+
+        def pull(self, hub_id: str, since: int = 0) -> tuple[list[dict], int]:
+            assert hub_id == hub.hub_id_hash
+            items = [
+                {"seq": idx + 1, "from": pub_hex, "envelope": raw, "reveal": None}
+                for idx, raw in enumerate(self.mailbox)
+                if idx + 1 > since
+            ]
+            return items, len(self.mailbox)
+
+    room_member = _MockRoomMember()
+    seq, signed_pkt, _ = sidecar.broadcast_to_room(room_member, priv, "planner", planner_kv)
+    assert seq == 1 and signed_pkt.signer == pub_hex
+    decoded_items, next_cur = sidecar.pull_and_decode_from_room(
+        room_member,
+        "worker_2",
+        since=0,
+        trusted_signers={pub_hex},
+    )
+    assert next_cur == 1 and len(decoded_items) == 1
+    room_k, room_v = decoded_items[0][2]
+    assert torch.allclose(room_k, w2_k) and torch.allclose(room_v, w2_v)
+    with pytest.raises(ValueError, match="trusted_signers"):
+        sidecar.pull_and_decode_from_room(room_member, "worker_2", since=0, trusted_signers={"00" * 32})
+
 
 def test_depth_grouped_biorth_echelon_non_divisible_layers_and_pkv1():
     """Verify 8 depth bands x separate (K, V) sub-hubs across L=24, 30, 32, 64."""

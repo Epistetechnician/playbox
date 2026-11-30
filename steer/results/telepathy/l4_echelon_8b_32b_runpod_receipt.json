@@ -1,9 +1,9 @@
 {
   "schema": "playbox.l4_echelon_8b_32b_modal.v1",
-  "timestamp_utc": "2026-11-30T13:36:46Z",
+  "timestamp_utc": "2026-11-30T16:12:02Z",
   "gpu": "NVIDIA H100 80GB HBM3",
   "total_vram_gib": 79.18,
-  "peak_vram_gib": 72.24,
+  "peak_vram_gib": 72.23,
   "dtype": "torch.bfloat16",
   "models": {
     "qwen25_05b": {
@@ -42,16 +42,16 @@
     "n_aligned_token_vectors": 32768,
     "ridge_r2": {
       "qwen25_05b": 0.9976,
-      "llama31_8b": 0.8626,
-      "qwen25_32b": 0.7281
+      "llama31_8b": 0.8627,
+      "qwen25_32b": 0.7282
     },
     "biorth_skipped_nonfinite_batches": 0,
-    "biorth_max_residual_smax": 6.345831,
+    "biorth_max_residual_smax": 6.375556,
     "stage2_kl_steps": 120,
-    "stage2_kl_loss_start": 0.5673,
-    "stage2_kl_loss_end": 0.208,
-    "stage2_kl_wall_sec": 59.354,
-    "fit_wall_sec": 83.281
+    "stage2_kl_loss_start": 0.4693,
+    "stage2_kl_loss_end": 0.2793,
+    "stage2_kl_wall_sec": 60.339,
+    "fit_wall_sec": 85.031
   },
   "fourth_model_o1_onboarding": {
     "hf_id": "HuggingFaceTB/SmolLM2-135M",
@@ -66,9 +66,9 @@
       "edge_k": 4,
       "nll_no_context": 3.2216,
       "nll_full_context": 2.7432,
-      "nll_mapped_kv": 2.7616,
-      "nll_retention": 0.9614,
-      "teacher_kl": 0.4657
+      "nll_mapped_kv": 2.7985,
+      "nll_retention": 0.8844,
+      "teacher_kl": 0.552
     },
     "qwen25_05b_sidecar_pkv1_to_qwen25_32b": {
       "n_eval_docs": 20,
@@ -77,21 +77,21 @@
       "edge_k": 4,
       "nll_no_context": 3.2216,
       "nll_full_context": 2.7432,
-      "nll_mapped_kv": 2.7896,
-      "nll_retention": 0.9029,
-      "teacher_kl": 0.4992,
+      "nll_mapped_kv": 2.7878,
+      "nll_retention": 0.9068,
+      "teacher_kl": 0.5456,
       "pkv1_bytes_total": 5250740,
       "raw_receiver_32b_kv_bf16_bytes": 335544320,
       "compression_ratio_vs_32b_bf16_kv": 63.9
     }
   },
   "continual_nullspace_adaptation_qwen25_32b": {
-    "expand_rank_delta_r": 64,
-    "verdict": "REJECT_PLASTICITY_STARVED",
-    "promoted": false,
-    "fp32_pre_polar_anchor_leak_frob": 6.781115188699943e-08,
-    "replay_kl_proxy": 0.008393367752432823,
-    "plasticity_ratio": 0.8262141180339692,
+    "expand_rank_delta_r": 128,
+    "verdict": "KEEP",
+    "promoted": true,
+    "fp32_pre_polar_anchor_leak_frob": 7.170559606013959e-08,
+    "replay_kl_proxy": 0.007826818153262138,
+    "plasticity_ratio": 0.8694163743362164,
     "skipped_nonfinite": 0
   },
   "swarm_broadcast_20_workers_4096tok_qwen25_32b": {
@@ -100,13 +100,14 @@
     "pkv1_wire_bytes": 16785675,
     "raw_32b_bf16_kv_bytes": 1073741824,
     "wire_compression_vs_raw_32b_kv_x": 63.97,
-    "text_reprefill_20_workers_sec": 10.1777,
-    "sidecar_pkv1_broadcast_20_workers_sec": 1.2645,
-    "wall_speedup_x": 8.05,
-    "est_usd_per_1k_broadcasts_text_h100": 11.167,
-    "est_usd_per_1k_broadcasts_echelon_h100": 1.387
+    "text_reprefill_20_workers_sec": 10.1931,
+    "sidecar_pkv1_broadcast_20_workers_sec": 1.4579,
+    "wall_speedup_x": 6.99,
+    "est_usd_per_1k_broadcasts_text_h100": 11.184,
+    "est_usd_per_1k_broadcasts_echelon_h100": 1.6
   },
-  "total_wall_sec": 729.35,
-  "est_modal_run_cost_usd": 0.8,
-  "receipt_sha256": "d07385623cf0f0224cdbf600b103370cf898268cb55f24bf57296b1f3a3a49b0"
+  "total_wall_sec": 638.59,
+  "est_modal_run_cost_usd": 0.701,
+  "receipt_sha256": "408e5080951763cf93b5ec8c1d130666e1f544c53d597b45e3b53077d9befd96"
 }
+

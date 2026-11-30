@@ -8,6 +8,8 @@
 //! - Connects 20 concurrent `Client` agents, enforces 0 duplicate active claims under 17-way race,
 //!   `100%` stale-branch invalidation + push refusal, and writes `leases.json` + `swarm_summary.json`.
 
+use ed25519_dalek::SigningKey;
+use playbox_net::latent::{commit_of, pack_pkv1_with};
 use playbox_net::leases::ObligationNode;
 use playbox_net::{join_link, new_secret_key, Client, Host, HostConfig, Transport};
 use std::path::{Path, PathBuf};
@@ -129,20 +131,76 @@ theorem switching_base (a b : Nat) : (a + b) + 0 = b + a := by
     for idx in 0..20usize {
         let l = link.clone();
         join_set.spawn(async move {
-            let c = join_link(&l, new_secret_key()?, true).await?;
-            Ok::<(usize, Client), anyhow::Error>((idx, c))
+            let sk = new_secret_key()?;
+            let sign_key = SigningKey::from_bytes(&sk.to_bytes());
+            let c = join_link(&l, sk, true).await?;
+            Ok::<(usize, Client, SigningKey), anyhow::Error>((idx, c, sign_key))
         });
     }
     let mut indexed_clients = Vec::with_capacity(20);
     while let Some(res) = join_set.join_next().await {
         indexed_clients.push(res??);
     }
-    indexed_clients.sort_by_key(|(idx, _)| *idx);
-    let clients: Vec<Arc<Client>> = indexed_clients
-        .into_iter()
-        .map(|(_, c)| Arc::new(c))
-        .collect();
+    indexed_clients.sort_by_key(|(idx, _, _)| *idx);
+    let mut sign_keys: Vec<SigningKey> = Vec::with_capacity(20);
+    let mut clients: Vec<Arc<Client>> = Vec::with_capacity(20);
+    for (_, c, k) in indexed_clients {
+        sign_keys.push(k);
+        clients.push(Arc::new(c));
+    }
     assert_eq!(clients.len(), 20);
+
+    // Planner (agent 0) broadcasts a signed PKV1 KV-hub packet once into the room; all 19 workers pull & verify it.
+    let kv_hub_id = "ec8b32b012345678";
+    let pkv1_tokens = 32usize;
+    let pkv1_k = 256usize;
+    let pkv1_scales: Vec<u8> = (0..pkv1_tokens).flat_map(|_| [0x00u8, 0x34u8]).collect();
+    let pkv1_body: Vec<u8> = (0..pkv1_tokens * pkv1_k)
+        .map(|i| ((i * 13 + 5) % 251) as u8)
+        .collect();
+    let anchor_sents = vec![
+        "closed-model planner emits intent once".to_string(),
+        "local sidecar broadcasts PKV1 KV to open-weight workers".to_string(),
+    ];
+    let pkv1_salt = "00112233445566778899aabbccddeeff";
+    let pkv1_commit = commit_of(pkv1_salt, &anchor_sents);
+    let pkv1_wire = pack_pkv1_with(
+        &sign_keys[0],
+        kv_hub_id,
+        "planner-sidecar",
+        pkv1_tokens,
+        pkv1_k,
+        &pkv1_scales,
+        &pkv1_body,
+        Some(&pkv1_commit),
+    );
+    let pkv1_seq = clients[0].latent_send(&pkv1_wire).await?;
+    let pkv1_reveal =
+        serde_json::to_vec(&serde_json::json!({ "salt": pkv1_salt, "sentences": anchor_sents }))?;
+    clients[0].latent_reveal(pkv1_seq, &pkv1_reveal).await?;
+    let mut pkv1_pull_set = tokio::task::JoinSet::new();
+    for worker_idx in 1..20usize {
+        let wc = clients[worker_idx].clone();
+        pkv1_pull_set.spawn(async move {
+            let (items, next) = wc.latent_pull(kv_hub_id, 0).await?;
+            anyhow::ensure!(items.len() == 1 && next == pkv1_seq, "worker pull mismatch");
+            anyhow::ensure!(
+                items[0].envelope.is_pkv1()
+                    && items[0].envelope.n_tokens == pkv1_tokens
+                    && items[0].envelope.k == pkv1_k
+                    && items[0].reveal.is_some(),
+                "worker PKV1 verification failed"
+            );
+            Ok::<usize, anyhow::Error>(items[0].raw.len())
+        });
+    }
+    let mut workers_verified_pkv1 = 0usize;
+    while let Some(res) = pkv1_pull_set.join_next().await {
+        let wire_len = res??;
+        assert_eq!(wire_len, pkv1_wire.len());
+        workers_verified_pkv1 += 1;
+    }
+    assert_eq!(workers_verified_pkv1, 19);
 
     // Seed frontier f0
     host.advance_frontier(&f0, None, None, false, Some("seed f0"))?;
@@ -415,6 +473,15 @@ theorem frontier_target (a b c : Nat) : ((a + b) + 0) + c + 0 = c + (b + a) := b
         "cold_start_dag_voi": {
             "foundational_base_voi": cold_base_voi["voi_score"],
             "disconnected_toy_self_reported_10000bps_voi": cold_toy_voi["voi_score"],
+        },
+        "pkv1_room_broadcast": {
+            "hub_id": kv_hub_id,
+            "seq": pkv1_seq,
+            "n_tokens": pkv1_tokens,
+            "k_hub": pkv1_k,
+            "wire_bytes": pkv1_wire.len(),
+            "workers_verified": workers_verified_pkv1,
+            "anchor_reveal_verified": true,
         },
         "voi_ranking": ranked,
         "roles": {
