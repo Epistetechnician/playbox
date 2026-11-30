@@ -174,3 +174,97 @@ def verify_launch(text, room):
     if not isinstance(rec.get("started_ms"), int):
         raise ValueError("no start time")
     return rec
+
+
+OPERATOR_DOMAIN = "playbox.operator.v1\n"
+OPERATOR_PREFIX = "::pbx operator "
+OPERATOR_MAX_LEN = 4096
+
+
+def did_abzu(pk):
+    return "did:abzu:" + did_key(pk)[len("did:key:"):]
+
+
+def verify_operator(text, sender, room, now_ms):
+    """Verify a `::pbx operator <json> <sig>` card and return its dict, or raise ValueError."""
+    if not isinstance(text, str) or len(text) > OPERATOR_MAX_LEN:
+        raise ValueError("too large")
+    if not text.startswith(OPERATOR_PREFIX):
+        raise ValueError("not an operator card")
+    body, sep, sig_hex = text[len(OPERATOR_PREFIX):].rpartition(" ")
+    if not sep:
+        raise ValueError("malformed")
+    sig = _hex(sig_hex, 64)
+    try:
+        card = json.loads(body)
+    except ValueError:
+        raise ValueError("bad json")
+    if not isinstance(card, dict):
+        raise ValueError("bad json")
+    key_hex = card.get("key")
+    key = _hex(key_hex, 32)
+    if key_hex != sender:
+        raise ValueError("card key is not the sender")
+    if not ed25519_verify(key, (OPERATOR_DOMAIN + body).encode(), sig):
+        raise ValueError("signature does not verify")
+    if card.get("v") != 1:
+        raise ValueError("unknown version")
+    if not room or card.get("room") != room:
+        raise ValueError("card is for another room")
+    if card.get("did") != did_key(key):
+        raise ValueError("did does not match key")
+    if card.get("operator_did") != did_abzu(key):
+        raise ValueError("operator_did does not match key")
+    issued, expires = card.get("issued_ms"), card.get("expires_ms")
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (issued, expires)):
+        raise ValueError("no lifetime")
+    if expires <= issued or expires - issued > MAX_TTL_MS:
+        raise ValueError("lifetime over 24 hours")
+    if now_ms >= expires:
+        raise ValueError("expired")
+    devices = card.get("devices")
+    if not isinstance(devices, list):
+        raise ValueError("missing devices array")
+    for d in devices:
+        if not isinstance(d, dict):
+            raise ValueError("bad device entry")
+        _hex(d.get("key"), 32)
+    return card
+
+
+def verify_operator_device_approval(
+    operator_card,
+    ciba_id,
+    operator_id,
+    device_id,
+    factor,
+    tier,
+    required_tier,
+    action_digest_hex,
+    issued_ms,
+    expires_ms,
+    signature_hex,
+    now_ms,
+):
+    """Verify an Abzu CIBA approval signature (`abzu/ciba/approval/v2|...`) against a verified operator card."""
+    if now_ms > expires_ms or expires_ms <= issued_ms:
+        raise ValueError("approval expired")
+    if tier < required_tier:
+        raise ValueError("approval tier below required_tier")
+    devices = operator_card.get("devices")
+    if not isinstance(devices, list):
+        raise ValueError("operator card missing devices")
+    dev = next((d for d in devices if isinstance(d, dict) and d.get("device_id") == device_id), None)
+    if dev is None:
+        raise ValueError("device not enrolled on operator card")
+    if dev.get("revoked", False):
+        raise ValueError("enrolled device is revoked")
+    tier_max = int(dev.get("tier_max", 0))
+    if tier_max < required_tier or tier > tier_max:
+        raise ValueError("enrolled device tier_max insufficient")
+    key = _hex(dev.get("key"), 32)
+    sig = _hex(signature_hex, 64)
+    msg = f"abzu/ciba/approval/v2|{ciba_id}|{operator_id}|{device_id}|{factor}|{tier}|{action_digest_hex}|{issued_ms}|{expires_ms}".encode()
+    if not ed25519_verify(key, msg, sig):
+        raise ValueError("device approval signature verification failed")
+    return dev
