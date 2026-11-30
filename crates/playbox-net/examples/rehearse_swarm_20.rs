@@ -179,7 +179,7 @@ theorem switching_base (a b : Nat) : (a + b) + 0 = b + a := by
         serde_json::to_vec(&serde_json::json!({ "salt": pkv1_salt, "sentences": anchor_sents }))?;
     clients[0].latent_reveal(pkv1_seq, &pkv1_reveal).await?;
     let mut pkv1_pull_set = tokio::task::JoinSet::new();
-    for client in clients.iter().take(20).skip(1) {
+    for client in clients.iter().take(20usize).skip(1) {
         let wc = client.clone();
         pkv1_pull_set.spawn(async move {
             let (items, next) = wc.latent_pull(kv_hub_id, 0).await?;
