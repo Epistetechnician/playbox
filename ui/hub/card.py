@@ -299,3 +299,53 @@ def verify_operator_grant(operator_card: dict, line: str, now_ms: int) -> dict:
         raise ValueError("grant signature verification failed")
     return grant
 
+
+RECEIPT_PREFIX = "::pbx receipt "
+
+
+def verify_execution_receipt(operator_card: dict, line: str) -> dict:
+    """Verify an Abzu `::pbx receipt <json> <broker_sig>` line against a pinned operator card."""
+    if not line.startswith(RECEIPT_PREFIX):
+        raise ValueError("not a ::pbx receipt line")
+    rest = line[len(RECEIPT_PREFIX):].strip()
+    body_str, sep, sig_hex = rest.rpartition(" ")
+    if not sep or not body_str.startswith("{"):
+        raise ValueError("malformed ::pbx receipt line")
+    sig = _hex(sig_hex, 64)
+    rec = json.loads(body_str)
+    if rec.get("decision") != "ADMIT":
+        raise ValueError("receipt decision is not ADMIT")
+    receipt_hash = rec.get("receipt_hash") or ""
+    broker_pk = _hex(rec.get("broker_pubkey_hex"), 32)
+    if not ed25519_verify(broker_pk, receipt_hash.encode(), sig):
+        raise ValueError("broker receipt signature verification failed")
+    op_did = operator_card.get("operator_did")
+    devices = operator_card.get("devices") or []
+    requires_quorum = bool(rec.get("requires_quorum", False))
+    quorum = rec.get("quorum_approvals") or []
+    if quorum:
+        if requires_quorum and len(quorum) < 2:
+            raise ValueError("receipt requires 2-of-2 quorum")
+        seen = set()
+        for item in quorum:
+            if item.get("operator_did") != op_did:
+                raise ValueError("quorum operator_did mismatch")
+            dev_id = item.get("device_key_id")
+            if not dev_id or dev_id in seen:
+                raise ValueError("duplicate or missing quorum device_key_id")
+            seen.add(dev_id)
+            dev = next((d for d in devices if isinstance(d, dict) and d.get("device_id") == dev_id), None)
+            if dev is None or dev.get("revoked", False):
+                raise ValueError("quorum device revoked or unknown on operator card")
+    elif not requires_quorum:
+        ab = rec.get("approved_by") or {}
+        if ab.get("operator_did") != op_did:
+            raise ValueError("approved_by operator_did mismatch")
+        dev_id = ab.get("device_key_id")
+        dev = next((d for d in devices if isinstance(d, dict) and d.get("device_id") == dev_id), None)
+        if dev is None or dev.get("revoked", False):
+            raise ValueError("approver device revoked or unknown on operator card")
+    else:
+        raise ValueError("receipt requires 2-of-2 quorum")
+    return rec
+

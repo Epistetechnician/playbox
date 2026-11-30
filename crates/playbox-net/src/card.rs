@@ -514,12 +514,7 @@ pub fn build_operator(
 /// # Errors
 ///
 /// Returns why the card was rejected.
-pub fn verify_operator(
-    text: &str,
-    sender: &str,
-    room: &str,
-    now_ms: u64,
-) -> Result<Value, String> {
+pub fn verify_operator(text: &str, sender: &str, room: &str, now_ms: u64) -> Result<Value, String> {
     if text.len() > OPERATOR_MAX_LEN {
         return Err("too large".into());
     }
@@ -561,7 +556,9 @@ pub fn verify_operator(
     }
     let expected_op_did = format!(
         "did:abzu:{}",
-        expected_did.strip_prefix("did:key:").unwrap_or(&expected_did)
+        expected_did
+            .strip_prefix("did:key:")
+            .unwrap_or(&expected_did)
     );
     if card["operator_did"].as_str() != Some(expected_op_did.as_str()) {
         return Err("operator_did does not match key".into());
@@ -677,6 +674,82 @@ pub fn verify_operator_grant(
         )
         .map_err(|_| "grant signature verification failed")?;
     Ok(grant)
+}
+
+/// Verify an Abzu `::pbx receipt <json> <broker_sig_hex>` line against a verified Playbox operator card.
+pub fn verify_execution_receipt(operator_card: &Value, line: &str) -> Result<Value, String> {
+    let rest = line
+        .strip_prefix("::pbx receipt ")
+        .ok_or("not a ::pbx receipt line")?
+        .trim();
+    let (body_str, sig_hex) = rest
+        .rsplit_once(' ')
+        .ok_or("malformed ::pbx receipt line")?;
+    let sig: [u8; 64] = unhex(sig_hex).ok_or("bad receipt signature hex")?;
+    let rec: Value = serde_json::from_str(body_str).map_err(|_| "invalid receipt json")?;
+    if rec["decision"].as_str() != Some("ADMIT") {
+        return Err("receipt decision is not ADMIT".into());
+    }
+    let receipt_hash = rec["receipt_hash"].as_str().ok_or("missing receipt_hash")?;
+    let broker_pk_hex = rec["broker_pubkey_hex"]
+        .as_str()
+        .ok_or("missing broker_pubkey_hex")?;
+    let broker_pk: [u8; 32] = unhex(broker_pk_hex).ok_or("bad broker_pubkey_hex")?;
+    VerifyingKey::from_bytes(&broker_pk)
+        .map_err(|_| "invalid broker Ed25519 key")?
+        .verify(receipt_hash.as_bytes(), &Signature::from_bytes(&sig))
+        .map_err(|_| "broker receipt signature verification failed")?;
+
+    let devices = operator_card["devices"]
+        .as_array()
+        .ok_or("operator card missing devices")?;
+    let op_did = operator_card["operator_did"]
+        .as_str()
+        .ok_or("operator card missing operator_did")?;
+    let requires_quorum = rec["requires_quorum"].as_bool().unwrap_or(false);
+    let quorum = rec["quorum_approvals"].as_array();
+    if let Some(q) = quorum.filter(|a| !a.is_empty()) {
+        if requires_quorum && q.len() < 2 {
+            return Err("receipt requires 2-of-2 quorum".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for item in q {
+            if item["operator_did"].as_str() != Some(op_did) {
+                return Err("quorum operator_did mismatch".into());
+            }
+            let dev_id = item["device_key_id"]
+                .as_str()
+                .ok_or("missing quorum device_key_id")?;
+            if !seen.insert(dev_id.to_string()) {
+                return Err("duplicate quorum device_key_id".into());
+            }
+            let dev = devices
+                .iter()
+                .find(|d| d["device_id"].as_str() == Some(dev_id))
+                .ok_or("quorum device not enrolled on operator card")?;
+            if dev["revoked"].as_bool().unwrap_or(false) {
+                return Err("quorum device is revoked on operator card".into());
+            }
+        }
+    } else if !requires_quorum {
+        let ab = &rec["approved_by"];
+        if ab["operator_did"].as_str() != Some(op_did) {
+            return Err("approved_by operator_did mismatch".into());
+        }
+        let dev_id = ab["device_key_id"]
+            .as_str()
+            .ok_or("missing approved_by device_key_id")?;
+        let dev = devices
+            .iter()
+            .find(|d| d["device_id"].as_str() == Some(dev_id))
+            .ok_or("approver device not enrolled on operator card")?;
+        if dev["revoked"].as_bool().unwrap_or(false) {
+            return Err("approver device is revoked on operator card".into());
+        }
+    } else {
+        return Err("receipt requires 2-of-2 quorum".into());
+    }
+    Ok(rec)
 }
 
 #[cfg(test)]
@@ -972,7 +1045,13 @@ mod tests {
         assert!(verify_operator(&wire, &op_id, "other-room", NOW).is_err());
         assert!(verify_operator(&wire, &op_id, ROOM, NOW + 3_600_001).is_err());
         assert!(verify_operator(&wire.replace("shaan", "mallory"), &op_id, ROOM, NOW).is_err());
-        assert!(verify(&wire.replacen(OPERATOR_PREFIX, PREFIX, 1), &op_id, ROOM, NOW).is_err());
+        assert!(verify(
+            &wire.replacen(OPERATOR_PREFIX, PREFIX, 1),
+            &op_id,
+            ROOM,
+            NOW
+        )
+        .is_err());
 
         // Verify an Abzu CIBA approval signature from the Tier-3 RPi countersigner against the pinned operator card.
         let digest_hex = "ab".repeat(32);
