@@ -799,6 +799,7 @@ class UniversalKVHub(nn.Module):
         den = ((k.float() - k.float().mean()) ** 2).sum() + ((v.float() - v.float().mean()) ** 2).sum()
         return float(1.0 - num / den.clamp_min(1e-8))
 
+    @torch.enable_grad()
     def train_spokes_biorth(
         self,
         anchor_kv_caches: dict[str, tuple[torch.Tensor, torch.Tensor]],
@@ -992,6 +993,7 @@ def _proxy_kl_from_kv(pred_k: torch.Tensor, pred_v: torch.Tensor, ref_k: torch.T
     return float(kl.clamp_min(0.0).item())
 
 
+@torch.enable_grad()
 def continual_adapt_spoke(
     hub: UniversalKVHub,
     model_id: str,
