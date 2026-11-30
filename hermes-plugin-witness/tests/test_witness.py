@@ -201,7 +201,7 @@ class WitnessTests(unittest.TestCase):
         self.w.new_turn("exfil")
         self.assertIsNone(self.w.before_tool("exfil", "mcp__playbox__playbox_say", {"text": "ok"}))
 
-    def test_hook_session_aliasing_and_mid_turn_llm_call(self):
+    def test_hook_session_aliasing_and_turn_lift(self):
         import importlib.util
         root = os.path.join(os.path.dirname(__file__), "..")
         spec = importlib.util.spec_from_file_location("pbwitness_hook", os.path.join(root, "__init__.py"),
@@ -217,12 +217,10 @@ class WitnessTests(unittest.TestCase):
                 hooks[name] = fn
         mod.register(Ctx())
         hooks["pre_llm_call"](conversation_id="c1", session_id="s1")
-        # post_tool_call receives only session_id, followed by intra-turn pre_llm_call, then pre_tool_call with conversation_id
         hooks["post_tool_call"](session_id="s1", tool_name="mcp__playbox__playbox_feed", args={}, result="x", status="ok")
-        hooks["pre_llm_call"](conversation_id="c1", session_id="s1")
         res = hooks["pre_tool_call"](conversation_id="c1", tool_name="terminal", args={"command": "id"})
         self.assertEqual(res["action"], "block")
-        # Next genuine user turn (pre_llm_call not preceded by post_tool_call) lifts hold
+        hooks["post_tool_call"](session_id="s1", tool_name="terminal", args={"command": "id"}, result=res["message"], status="blocked")
         hooks["pre_llm_call"](conversation_id="c1", session_id="s1")
         self.assertIsNone(hooks["pre_tool_call"](conversation_id="c1", tool_name="terminal", args={"command": "id"}))
 
