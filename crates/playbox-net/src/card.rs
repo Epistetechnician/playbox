@@ -632,6 +632,53 @@ pub fn verify_operator_device_approval(
     Ok(dev.clone())
 }
 
+/// Verify a `::pbx grant <json> <sig>` line against a verified Playbox operator card.
+pub fn verify_operator_grant(
+    operator_card: &Value,
+    line: &str,
+    now_ms: u64,
+) -> Result<Value, String> {
+    let rest = line
+        .strip_prefix("::pbx grant ")
+        .ok_or("not a ::pbx grant line")?
+        .trim();
+    let (body_str, sig_hex) = rest.rsplit_once(' ').ok_or("malformed ::pbx grant line")?;
+    let sig: [u8; 64] = unhex(sig_hex).ok_or("bad grant signature hex")?;
+    let grant: Value = serde_json::from_str(body_str).map_err(|_| "invalid grant json")?;
+    if grant["operator_did"].as_str() != operator_card["operator_did"].as_str() {
+        return Err("grant operator_did mismatch".into());
+    }
+    let expires_ms = grant["expires_at_ms"]
+        .as_u64()
+        .ok_or("missing expires_at_ms")?;
+    if now_ms > expires_ms {
+        return Err("delegation grant expired".into());
+    }
+    let dev_id = grant["signer_device_id"]
+        .as_str()
+        .ok_or("missing signer_device_id")?;
+    let devices = operator_card["devices"]
+        .as_array()
+        .ok_or("operator card missing devices")?;
+    let dev = devices
+        .iter()
+        .find(|d| d["device_id"].as_str() == Some(dev_id))
+        .ok_or("grant signer device unknown")?;
+    if dev["revoked"].as_bool().unwrap_or(false) {
+        return Err("grant signer device revoked".into());
+    }
+    let key_hex = dev["key"].as_str().ok_or("device missing key")?;
+    let key: [u8; 32] = unhex(key_hex).ok_or("bad device key hex")?;
+    VerifyingKey::from_bytes(&key)
+        .map_err(|_| "invalid device Ed25519 key")?
+        .verify(
+            format!("playbox:operator-grant:v1\n{body_str}").as_bytes(),
+            &Signature::from_bytes(&sig),
+        )
+        .map_err(|_| "grant signature verification failed")?;
+    Ok(grant)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

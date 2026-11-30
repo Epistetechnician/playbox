@@ -268,3 +268,34 @@ def verify_operator_device_approval(
     if not ed25519_verify(key, msg, sig):
         raise ValueError("device approval signature verification failed")
     return dev
+
+
+GRANT_PREFIX = "::pbx grant "
+GRANT_DOMAIN = b"playbox:operator-grant:v1\n"
+
+
+def verify_operator_grant(operator_card: dict, line: str, now_ms: int) -> dict:
+    """Verify a `::pbx grant <json> <sig>` line against a verified operator card."""
+    now = now_ms
+    if not line.startswith(GRANT_PREFIX):
+        raise ValueError("not a ::pbx grant line")
+    rest = line[len(GRANT_PREFIX):].strip()
+    body_str, sep, sig_hex = rest.rpartition(" ")
+    if not sep or not body_str.startswith("{"):
+        raise ValueError("malformed ::pbx grant line")
+    sig = _hex(sig_hex, 64)
+    grant = json.loads(body_str)
+    if grant.get("operator_did") != operator_card.get("operator_did"):
+        raise ValueError("grant operator_did mismatch")
+    if now > int(grant.get("expires_at_ms", 0)):
+        raise ValueError("delegation grant expired")
+    dev_id = grant.get("signer_device_id")
+    devices = operator_card.get("devices") or []
+    dev = next((d for d in devices if isinstance(d, dict) and d.get("device_id") == dev_id), None)
+    if dev is None or dev.get("revoked", False):
+        raise ValueError("grant signer device revoked or unknown")
+    key = _hex(dev.get("key"), 32)
+    if not ed25519_verify(key, GRANT_DOMAIN + body_str.encode(), sig):
+        raise ValueError("grant signature verification failed")
+    return grant
+
