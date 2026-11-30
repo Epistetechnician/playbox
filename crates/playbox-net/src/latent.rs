@@ -145,7 +145,10 @@ fn parse_pkv1(head: &Value, rest: &[u8]) -> Result<Envelope> {
         s("signer")?,
         s("ed25519_sig")?,
     );
-    let commit = match head.get("commit").or_else(|| head.get("anchor_commit_sha256")) {
+    let commit = match head
+        .get("commit")
+        .or_else(|| head.get("anchor_commit_sha256"))
+    {
         None => None,
         Some(c) => {
             let c = c.as_str().ok_or_else(|| anyhow!("bad commit"))?;
@@ -173,8 +176,12 @@ fn parse_pkv1(head: &Value, rest: &[u8]) -> Result<Envelope> {
     if k == 0 || k > MAX_HUB_K {
         bail!("k out of range");
     }
-    let scales_bytes = n_tokens.checked_mul(2).ok_or_else(|| anyhow!("scales overflow"))?;
-    let body_bytes = n_tokens.checked_mul(k).ok_or_else(|| anyhow!("body overflow"))?;
+    let scales_bytes = n_tokens
+        .checked_mul(2)
+        .ok_or_else(|| anyhow!("scales overflow"))?;
+    let body_bytes = n_tokens
+        .checked_mul(k)
+        .ok_or_else(|| anyhow!("body overflow"))?;
     if rest.len() != scales_bytes + body_bytes {
         bail!("PKV1 payload length mismatch");
     }

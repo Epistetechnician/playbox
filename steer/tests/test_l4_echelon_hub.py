@@ -20,6 +20,16 @@ from playbox_steer.l4_echelon_hub import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _restore_grad_mode():
+    prev = torch.is_grad_enabled()
+    torch.set_grad_enabled(True)
+    try:
+        yield
+    finally:
+        torch.set_grad_enabled(prev)
+
+
 def _make_shared_kv_dataset(
     seed: int,
     n_batch: int = 8,
