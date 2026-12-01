@@ -1,7 +1,7 @@
 # Verified Intelligence-per-Dollar in Multi-Agent Communication: Cross-Model KV Injection, AST Code Shards, and Sealed SWE-bench Verified Economics
 
 **Status:** Private Research Preprint (`Epistetechnician/playbox-private`)  
-**Evidence Base:** 15 SHA-256 sealed benchmark receipts under `steer/results/telepathy/`  
+**Evidence Base:** 16 SHA-256 sealed benchmark receipts under `steer/results/telepathy/`  
 **Unified Metering Layer:** `VerifiedKVGateway` (`hermes-playbox-backend/playbox_router/kv_gateway.py`)
 
 ---
@@ -67,7 +67,8 @@ All patches were graded in fresh `pb-swe-polyglot:arm64` Docker containers again
 | **Stratified `n=10` (v2 BM25 shard)** | `c3c51971...` | **`playbox_atlas_escalate`** | **4 / 10 (40.0%)** | **$1.0677** | **3.746** | **1.66×** (`1.09×` raw billed) |
 | **Track A `n=50` (v3 BM25 + feedback retry)** | `368365b1...` | `text_only_baseline` | 16 / 50 (32.0%) | $5.8731 | 2.724 | 1.00× |
 | **Track A `n=50` (v3 ungated escalation)** | `368365b1...` | **`playbox_atlas_escalate` (58% esc)** | **19 / 50 (38.0%)** | $7.0823 | 2.683 | 0.98× (`95% CI [0.68, 1.49]`) |
-| **Track A `n=50` (v3.1 gateway-gated `cap=15%`)** | `737ea301...` | **`playbox_atlas_escalate` (16% esc)** | **18 / 50 (36.0%)** | $7.0447 | 2.555 | 0.94× (`95% CI [0.62, 1.45]`) |
+| **Track A `n=50` (v3.1 gateway-gated `cap=15%`)** | `737ea301...` | `playbox_atlas_escalate` (16% esc, 94% retry) | 18 / 50 (36.0%) | $7.0447 | 2.555 | 0.94× (`95% CI [0.62, 1.45]`) |
+| **Track A `n=50` (v3.2 dual-gated Pass-1b + Pass-2)** | `6408fc55...` | **`playbox_atlas_escalate` (8% esc, 30% retry)** | **20 / 50 (40.0%)** | **$5.1708 (-12.0%)** | **3.868** | **1.42× (`95% CI [0.98, 2.16]`)** |
 
 #### Paired Contingency & Transport Economic Breakdown (`n=50`, `receipt: 368365b1...`)
 - **Paired contingency:** `both_pass = 13`, `playbox_only_pass = 6`, `baseline_only_pass = 3`, `both_fail = 28` (`+6.0 pts` / `+18.8%` relative solve gain; McNemar exact `p = 0.508`).

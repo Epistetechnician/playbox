@@ -269,8 +269,20 @@ def _eval_one_instance(
                 tar_path, inst_meta, diff_b, touched, tmp_repo
             )
 
-        # Pass 1b: Multi-turn feedback retry into AtlasCodeShard (BM25 + traceback booster) before escalating!
-        if (not ok_b and not need_more) or (ok_b and not online_ok):
+        # Pass 1b: Multi-turn feedback retry into AtlasCodeShard (gated when gated_escalation=True)
+        genuine_online_fail = (
+            ok_b
+            and not online_ok
+            and (
+                not gated_escalation
+                or (
+                    any(tok in online_feedback for tok in ("SyntaxError", "IndentationError", "AssertionError", "FAILED "))
+                    and "ModuleNotFoundError" not in online_feedback
+                    and "No module named" not in online_feedback
+                )
+            )
+        )
+        if (not ok_b and not need_more) or genuine_online_fail:
             retried_shard = True
             fb_text = online_feedback if (ok_b and not online_ok) else f"Patch apply failed: {status_b}"
             refreshed = shard.retrieve(problem + "\n" + fb_text, max_nodes=8, expand_hops=True)
