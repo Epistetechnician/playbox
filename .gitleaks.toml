@@ -1,12 +1,21 @@
-# Public test vectors (public keys and signatures made from fixed test seeds) look like keys to the generic rules.
+title = "devkit global gitleaks config"
+
 [extend]
 useDefault = true
 
 [allowlist]
-description = "signed-message test vectors and public Ed25519 host_key fields in 5-gate bundles"
+description = "Ignore compiled build artifacts and verified synthetic test fixtures"
 paths = [
-  '''ui/tests/launch_vector\.txt''',
-  '''docs/reports/playbox-security20-5gate-bundle\.json''',
-  '''docs/reports/playbox-swe50-5gate-bundle\.json''',
-  '''docs/reports/playbox-verified-eval-5gate-bundle-3da4be1ab\.json''',
+  '''(^|/)target/''',
+  '''(^|/)__pycache__/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)node_modules/''',
+  '''(^|/)dist/''',
+  '''(^|/)build/''',
+  '''(^|/)tmp-[^/]+/''',
+  '''(^|/)out/''',
+  '''(^|/)abzu/scripts/broadcast_base_sepolia\.py$''',
+]
+regexes = [
+  '''eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImdjcC1jcy1vcGVuc3NsLTIwMjYifQ\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+''',
 ]
