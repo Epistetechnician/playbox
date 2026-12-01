@@ -253,6 +253,20 @@ def build(items, members, me=None, now_ms=0, room=None, endorsed=None, ans_check
             opcards[frm] = oc
             log.append({"ms": ms, "type": "identity", "who": frm, "text": f"pinned operator card: {oc.get('handle', '')} ({len(oc.get('devices', []))} devices)", "seq": it.get("seq")})
             continue
+        if isinstance(text, str) and text.startswith(idcard.RECEIPT_PREFIX):
+            oc = opcards.get(frm) or (next(iter(opcards.values())) if opcards else None)
+            if not oc:
+                log.append({"ms": ms, "type": "identity", "who": frm, "text": "execution receipt refused: no pinned operator card", "seq": it.get("seq")})
+                continue
+            try:
+                rc = idcard.verify_execution_receipt(oc, text)
+            except ValueError as e:
+                log.append({"ms": ms, "type": "identity", "who": frm, "text": f"execution receipt refused: {str(e)[:60]}", "seq": it.get("seq")})
+                continue
+            qlen = len(rc.get("quorum_approvals") or [])
+            mode_lbl = f"{qlen}-device quorum" if qlen >= 2 else (rc.get("approved_by") or {}).get("factor", "device")
+            log.append({"ms": ms, "type": "identity", "who": frm, "text": f"verified Abzu receipt #{rc.get('receipt_seq')}: {rc.get('action')} ({mode_lbl})", "seq": it.get("seq")})
+            continue
         p = parse(text)
         if not p:
             msgs.append({"seq": it.get("seq"), "from": frm, "ms": ms, "text": text[:1500]})

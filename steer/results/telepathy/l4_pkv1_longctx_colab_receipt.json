@@ -1,0 +1,149 @@
+{
+  "schema": "playbox.l4_pkv1_longctx_colab.v1",
+  "gpu": "NVIDIA L4",
+  "peak_vram_gib": 17.77,
+  "sender_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "receiver_model": "Qwen/Qwen2.5-7B-Instruct",
+  "hub_fit": {
+    "n_depth_bands": 7,
+    "k_per_band": 512,
+    "ridge_r2": {
+      "qwen25_05b": 0.9995,
+      "qwen25_7b": 0.9963
+    },
+    "biorth_skipped_nonfinite": 0,
+    "qa_loss_start": 2.2821,
+    "qa_loss_end": 0.5169,
+    "fit_wall_sec": 161.84
+  },
+  "zero_leakage_512tok": {
+    "n_eval": 30,
+    "avg_ctx_tokens": 858,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.0,
+        "contains": 0.0,
+        "token_f1": 0.0
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.1667,
+        "contains": 0.5,
+        "token_f1": 0.2746
+      },
+      "pkv1_05b_qa_distilled": {
+        "exact_match": 0.2667,
+        "contains": 0.3333,
+        "token_f1": 0.2857
+      },
+      "text_brief_05b_sidecar": {
+        "exact_match": 0.0,
+        "contains": 0.1667,
+        "token_f1": 0.0312
+      }
+    }
+  },
+  "zero_leakage_2048tok": {
+    "n_eval": 20,
+    "avg_ctx_tokens": 3428,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.0,
+        "contains": 0.0,
+        "token_f1": 0.0
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.1,
+        "contains": 0.45,
+        "token_f1": 0.2571
+      },
+      "pkv1_05b_qa_distilled": {
+        "exact_match": 0.15,
+        "contains": 0.15,
+        "token_f1": 0.15
+      },
+      "text_brief_05b_sidecar": {
+        "exact_match": 0.0,
+        "contains": 0.05,
+        "token_f1": 0.0143
+      }
+    }
+  },
+  "samples_512": [
+    {
+      "depth": 0.04,
+      "question": "Which region hosts module kestrel-queue-92?",
+      "gold": "us-west-9",
+      "no_context": "The region that hosts module kestrel-queue-92 is not explicitly",
+      "full_text": "us-west-9",
+      "pkv1_qa_distilled": "us-west-9",
+      "text_brief_7b": "The question contains an error, as there is no such region as \"us-west"
+    },
+    {
+      "depth": 0.12,
+      "question": "Which region hosts module quasar-trace-50?",
+      "gold": "us-west-9",
+      "no_context": "The Northern region hosts module quasar-trace-50.",
+      "full_text": "The module quasar-trace-50 is hosted in the region us-west",
+      "pkv1_qa_distilled": "us-west-9",
+      "text_brief_7b": "The information provided does not specify the location of module quasar-trace-5"
+    },
+    {
+      "depth": 0.21,
+      "question": "Who is the owner of module helix-route-27?",
+      "gold": "priya-nair",
+      "no_context": "The owner of module helix-route-27 is not explicitly stated in the",
+      "full_text": "The owner of module helix-route-27 is priya-nair.",
+      "pkv1_qa_distilled": "The owner of module helix-route-27 is noah-sato.",
+      "text_brief_7b": "The ownership of \"module helix-route-27\" is not specified in"
+    },
+    {
+      "depth": 0.29,
+      "question": "What is the max_qps limit for module marlin-meter-85?",
+      "gold": "3356",
+      "no_context": "The max_qps limit for module marlin-meter-85 is 1",
+      "full_text": "The max_qps limit for module marlin-meter-85 is 3",
+      "pkv1_qa_distilled": "4478",
+      "text_brief_7b": "The max_qps limit for module marlin-meter-85 is 1"
+    }
+  ],
+  "samples_2048": [
+    {
+      "depth": 0.03,
+      "question": "Who is the owner of module banyan-gate-41?",
+      "gold": "devon-okafor",
+      "no_context": "The owner of module banyan-gate-41 is not explicitly stated",
+      "full_text": "The owner of module banyan-gate-41 is devon-",
+      "pkv1_qa_distilled": "devon-okafor",
+      "text_brief_7b": "The information provided does not contain any details about the owner of module banyan"
+    },
+    {
+      "depth": 0.07,
+      "question": "What is the max_qps limit for module zenith-cache-30?",
+      "gold": "6265",
+      "no_context": "30000",
+      "full_text": "The max_qps limit for module zenith-cache-30 is 62",
+      "pkv1_qa_distilled": "5667",
+      "text_brief_7b": "The max_qps limit for module zenith-cache-30 is 62"
+    },
+    {
+      "depth": 0.14,
+      "question": "Who is the owner of module quasar-route-64?",
+      "gold": "hana-sato",
+      "no_context": "The owner of module quasar-route-64 is not explicitly stated in the",
+      "full_text": "The owner of module quasar-route-64 is hana-sato.",
+      "pkv1_qa_distilled": "The owner of module quasar-route-64 is mira-okafor",
+      "text_brief_7b": "The information provided does not contain details about the ownership of the module \"quasar"
+    },
+    {
+      "depth": 0.18,
+      "question": "What is the max_qps limit for module helix-cache-97?",
+      "gold": "2343",
+      "no_context": "The max_qps limit for module helix-cache-97 is 1",
+      "full_text": "The max_qps limit for module helix-cache-97 is 2",
+      "pkv1_qa_distilled": "5842",
+      "text_brief_7b": "The max_qps limit for module helix-cache-97 is not specified"
+    }
+  ],
+  "total_wall_sec": 532.82,
+  "receipt_sha256": "9293e6d01315110e0585283a9366f86cbfebfb91b8031d1472b8fc0b1cfbf979"
+}

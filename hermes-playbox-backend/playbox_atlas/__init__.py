@@ -13,14 +13,18 @@ from .aiproxy_embed import AiproxyEmbedder, AiproxyReranker
 from .hikvp import HiKVPIndex, QueryHit, format_brief
 from .kg2kv import Triple, append_verified_lesson, build_repo_triples, load_room_memory_jsonl, load_room_memory_triples
 from .plugin import query_atlas, register
+from .rns_covariance import AtlasKVRidgeResult, atlaskv_rns_ridge_solve, benchmark_long_context_recall
 
 __all__ = [
     "AiproxyEmbedder",
     "AiproxyReranker",
+    "AtlasKVRidgeResult",
     "HiKVPIndex",
     "QueryHit",
     "Triple",
     "append_verified_lesson",
+    "atlaskv_rns_ridge_solve",
+    "benchmark_long_context_recall",
     "build_repo_triples",
     "format_brief",
     "load_room_memory_jsonl",

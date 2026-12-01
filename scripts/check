@@ -1,19 +1,37 @@
 #!/usr/bin/env bash
 # Single source of truth for "is this repo healthy". CI runs exactly this; so does the pre-push hook.
-# Fast path (HYGIENE_FULL=0) is lint only; full path adds tests. Edit freely, keep it deterministic.
+# Modes:
+#   default / HYGIENE_FULL=1 : security-scan + ruff + fast Rust/Python gates
+#   --full  / HYGIENE_FULL=2 : above-parity full CI (osv-scanner + cargo-audit + workspace + all Python suites)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PYTHON:-python3}"
+FULL_MODE="${HYGIENE_FULL:-1}"
+[ "${1:-}" = "--full" ] && FULL_MODE=2
+
+SECURITY_SCAN="${DEVKIT_SECURITY_SCAN:-$HOME/Documents/GitHub/patelshaan/devkit/bin/security-scan}"
 
 [ -f scripts/check_frozen.py ] && "$PY" scripts/check_frozen.py
+
+if [ -x "$SECURITY_SCAN" ]; then
+  if [ "$FULL_MODE" = "2" ]; then
+    "$SECURITY_SCAN" "$(pwd)" --full
+  else
+    "$SECURITY_SCAN" "$(pwd)" --staged
+  fi
+fi
 
 if command -v ruff >/dev/null; then
   [ -f ruff.toml ] || [ -f .ruff.toml ] || grep -q '\[tool.ruff' pyproject.toml 2>/dev/null && ruff check --no-cache .
 fi
 
-if [ "${HYGIENE_FULL:-1}" = "1" ]; then
+if [ "$FULL_MODE" = "1" ] || [ "$FULL_MODE" = "2" ]; then
   if command -v cargo >/dev/null; then
     cargo test -p playbox-net --test latent --quiet
+    if [ "$FULL_MODE" = "2" ]; then
+      cargo test --workspace --quiet
+      command -v cargo-audit >/dev/null && cargo audit --quiet || true
+    fi
   fi
   if [ -d steer/tests ]; then
     STEER_PY="${STEER_PYTHON:-$PY}"
@@ -21,4 +39,4 @@ if [ "${HYGIENE_FULL:-1}" = "1" ]; then
     PYTHONPATH=steer "$STEER_PY" -m pytest --noconftest -q steer/tests/test_l4_echelon_hub.py
   fi
 fi
-echo "check ok"
+echo "check ok (mode=$FULL_MODE)"

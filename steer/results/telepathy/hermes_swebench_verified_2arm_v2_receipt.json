@@ -1,0 +1,337 @@
+{
+  "schema": "playbox.hermes_swebench_verified_2arm.v2",
+  "model": "claude-sonnet-5",
+  "provider": "anthropic_via_hermes_cli",
+  "grader": "official_swebench_docker_sealed_holdout",
+  "sealed_holdout_sha256": "8a47fb79cd50d54ab53a5556ac611d509e541bb252bc2e85224245b60ac4e02b",
+  "n_instances": 10,
+  "arms": {
+    "text_only_baseline": {
+      "resolved": 3,
+      "total": 10,
+      "solve_rate": 0.3,
+      "avg_input_tokens": 27167.8,
+      "total_usd": 0.638182,
+      "uncached_list_usd": 1.332984,
+      "solves_per_usd": 4.7009,
+      "list_solves_per_usd": 2.2506,
+      "gateway_summary": {
+        "outcomes_recorded": 10,
+        "solves": 3,
+        "total_cost_usd": 0.638182,
+        "mean_f1": 0.3,
+        "mean_contains": 0.3,
+        "solves_per_usd": 4.7009,
+        "f1_per_usd": 0.4701,
+        "contains_per_usd": 0.4701,
+        "transport_counts": {
+          "raw_text": 10
+        }
+      }
+    },
+    "playbox_atlas_escalate": {
+      "resolved": 4,
+      "total": 10,
+      "solve_rate": 0.4,
+      "avg_input_tokens": 26049.7,
+      "escalations": 6,
+      "escalation_rate": 0.6,
+      "total_usd": 0.777659,
+      "uncached_list_usd": 1.067706,
+      "solves_per_usd": 5.1436,
+      "list_solves_per_usd": 3.7463,
+      "cost_reduction_vs_baseline_x": 0.82,
+      "list_cost_reduction_vs_baseline_x": 1.25,
+      "solves_per_usd_gain_x": 1.09,
+      "list_solves_per_usd_gain_x": 1.66,
+      "gateway_summary": {
+        "outcomes_recorded": 10,
+        "solves": 4,
+        "total_cost_usd": 0.77766,
+        "mean_f1": 0.4,
+        "mean_contains": 0.4,
+        "solves_per_usd": 5.1436,
+        "f1_per_usd": 0.5144,
+        "contains_per_usd": 0.5144,
+        "transport_counts": {
+          "atlas_escalated_raw_text": 6,
+          "text_brief_sidecar": 4
+        }
+      }
+    }
+  },
+  "per_instance": [
+    {
+      "instance_id": "psf__requests-1921",
+      "repo": "psf/requests",
+      "shard_sha256": "cfeabdca8b5aafcf1c4e15e96ba592337a0f4a59abf503cd0fe5c90168544908",
+      "full_context_chars": 82432,
+      "shard_context_chars": 17070,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": false,
+        "input_tokens": 30777,
+        "output_tokens": 234,
+        "cost_usd": 0.008499,
+        "wall_sec": 4.1
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": false,
+        "input_tokens": 39068,
+        "output_tokens": 353,
+        "cost_usd": 0.096906,
+        "wall_sec": 9.72
+      }
+    },
+    {
+      "instance_id": "django__django-11066",
+      "repo": "django/django",
+      "shard_sha256": "3c2877f245f0d625f746dbb78226aa1a672d7fbd913981019e196d8c0b8d5254",
+      "full_context_chars": 70087,
+      "shard_context_chars": 19757,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": true,
+        "input_tokens": 25783,
+        "output_tokens": 87,
+        "cost_usd": 0.00603,
+        "wall_sec": 3.58
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": true,
+        "input_tokens": 34716,
+        "output_tokens": 102,
+        "cost_usd": 0.079224,
+        "wall_sec": 6.4
+      }
+    },
+    {
+      "instance_id": "pytest-dev__pytest-5262",
+      "repo": "pytest-dev/pytest",
+      "shard_sha256": "c0557e8361a10692f5e5967ab3019257fa6e124ba27a4e7e8679839fbaffbd15",
+      "full_context_chars": 70088,
+      "shard_context_chars": 11476,
+      "text_only_baseline": {
+        "applied": false,
+        "status": "old_not_found:src/_pytest/capture.py",
+        "resolved": false,
+        "input_tokens": 28581,
+        "output_tokens": 152,
+        "cost_usd": 0.06868,
+        "wall_sec": 3.86
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": false,
+        "transport": "text_brief_sidecar",
+        "resolved": true,
+        "input_tokens": 8138,
+        "output_tokens": 186,
+        "cost_usd": 0.017912,
+        "wall_sec": 3.69
+      }
+    },
+    {
+      "instance_id": "pylint-dev__pylint-6386",
+      "repo": "pylint-dev/pylint",
+      "shard_sha256": "49b7fd3907031db8b65ec6d706443bc666dacc30c3114357727463645e94557f",
+      "full_context_chars": 55340,
+      "shard_context_chars": 19785,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": false,
+        "input_tokens": 20550,
+        "output_tokens": 294,
+        "cost_usd": 0.007054,
+        "wall_sec": 4.19
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": false,
+        "input_tokens": 29559,
+        "output_tokens": 763,
+        "cost_usd": 0.072942,
+        "wall_sec": 11.39
+      }
+    },
+    {
+      "instance_id": "sphinx-doc__sphinx-7462",
+      "repo": "sphinx-doc/sphinx",
+      "shard_sha256": "1505b9835a33fbac8a4e4bd1e194ea267e8c79183aa85454898422abe4529b91",
+      "full_context_chars": 70084,
+      "shard_context_chars": 8197,
+      "text_only_baseline": {
+        "applied": false,
+        "status": "old_not_found:sphinx/domains/python.py",
+        "resolved": false,
+        "input_tokens": 25487,
+        "output_tokens": 292,
+        "cost_usd": 0.062345,
+        "wall_sec": 4.31
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": false,
+        "transport": "text_brief_sidecar",
+        "resolved": false,
+        "input_tokens": 5664,
+        "output_tokens": 296,
+        "cost_usd": 0.012827,
+        "wall_sec": 4.12
+      }
+    },
+    {
+      "instance_id": "scikit-learn__scikit-learn-10297",
+      "repo": "scikit-learn/scikit-learn",
+      "shard_sha256": "ceb206f87aa18e8583b4960f869455e88cc9201bf54af822c98752527b8712d5",
+      "full_context_chars": 70104,
+      "shard_context_chars": 25586,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": true,
+        "input_tokens": 29240,
+        "output_tokens": 2068,
+        "cost_usd": 0.089487,
+        "wall_sec": 16.73
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": false,
+        "transport": "text_brief_sidecar",
+        "resolved": true,
+        "input_tokens": 12087,
+        "output_tokens": 374,
+        "cost_usd": 0.029665,
+        "wall_sec": 4.73
+      }
+    },
+    {
+      "instance_id": "sympy__sympy-12419",
+      "repo": "sympy/sympy",
+      "shard_sha256": "adecb40bd10adc313edc0b1d7ef8abf891bb3b3160dbdf26805ce2588f32d0f4",
+      "full_context_chars": 70083,
+      "shard_context_chars": 5239,
+      "text_only_baseline": {
+        "applied": false,
+        "status": "old_not_found:sympy/concrete/summations.py",
+        "resolved": false,
+        "input_tokens": 29517,
+        "output_tokens": 18985,
+        "cost_usd": 0.195757,
+        "wall_sec": 198.66
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": false,
+        "input_tokens": 34429,
+        "output_tokens": 6122,
+        "cost_usd": 0.138707,
+        "wall_sec": 67.44
+      }
+    },
+    {
+      "instance_id": "pydata__xarray-3151",
+      "repo": "pydata/xarray",
+      "shard_sha256": "b4b91eeacd9efdb17548b7702c85543ea30c680cc8c8643d07268c1c3a67f36e",
+      "full_context_chars": 70077,
+      "shard_context_chars": 54723,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": true,
+        "input_tokens": 27864,
+        "output_tokens": 2258,
+        "cost_usd": 0.087947,
+        "wall_sec": 22.31
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": false,
+        "transport": "text_brief_sidecar",
+        "resolved": true,
+        "input_tokens": 21781,
+        "output_tokens": 385,
+        "cost_usd": 0.05401,
+        "wall_sec": 4.91
+      }
+    },
+    {
+      "instance_id": "astropy__astropy-13977",
+      "repo": "astropy/astropy",
+      "shard_sha256": "2f92f97e20d61937bc897f2b6e342301527737bde0210ec631954f77072adfef",
+      "full_context_chars": 70078,
+      "shard_context_chars": 21947,
+      "text_only_baseline": {
+        "applied": true,
+        "status": "ok",
+        "resolved": false,
+        "input_tokens": 28196,
+        "output_tokens": 211,
+        "cost_usd": 0.007753,
+        "wall_sec": 4.1
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": false,
+        "input_tokens": 38923,
+        "output_tokens": 485,
+        "cost_usd": 0.093572,
+        "wall_sec": 10.45
+      }
+    },
+    {
+      "instance_id": "mwaskom__seaborn-3069",
+      "repo": "mwaskom/seaborn",
+      "shard_sha256": "fc41df192c10be1308fc5e4dd8f564026316df5c61a325b5e86244b7028d962e",
+      "full_context_chars": 70079,
+      "shard_context_chars": 23520,
+      "text_only_baseline": {
+        "applied": false,
+        "status": "old_not_found:seaborn/_core/scales.py",
+        "resolved": false,
+        "input_tokens": 25683,
+        "output_tokens": 9949,
+        "cost_usd": 0.10463,
+        "wall_sec": 91.23
+      },
+      "playbox_atlas_escalate": {
+        "applied": true,
+        "status": "ok",
+        "escalated": true,
+        "transport": "atlas_escalated_raw_text",
+        "resolved": false,
+        "input_tokens": 36132,
+        "output_tokens": 10015,
+        "cost_usd": 0.181894,
+        "wall_sec": 103.31
+      }
+    }
+  ],
+  "total_wall_sec": 858.93,
+  "receipt_sha256": "c3c519712a983e79934cadc7002114f7c5b41ced20f503251e8e0004de124011"
+}

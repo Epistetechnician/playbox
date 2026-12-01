@@ -395,3 +395,38 @@ def test_depth_grouped_biorth_echelon_non_divisible_layers_and_pkv1():
     assert rec.replay_kl <= 0.02
     assert rec.plasticity_ratio >= 0.85
     assert rec.skipped_nonfinite == 0
+
+
+def test_continual_adapt_spoke_atomic_rollback_on_reject():
+    """Rejected continual updates must leave decoder weights bit-for-bit identical (0.0 drift)."""
+    torch.manual_seed(29)
+    specs = {"m_a": (4, 32), "m_b": (4, 32)}
+    full = _make_shared_kv_dataset(seed=91, n_batch=12, n_tok=8, latent_dim=16, specs=specs)
+    train = {k: (full[k][0][:8], full[k][1][:8]) for k in specs}
+    hub = UniversalKVHub(n_depth_bands=2, k_per_band=32, separate_kv_bands=True, hidden=32)
+    hub.fit_ridge_spokes(train, ridge_lam=1e-2)
+
+    task_a = (full["m_b"][0][:4], full["m_b"][1][:4])
+    poisoned_b = (torch.randn_like(full["m_b"][0][8:]) * 25.0, torch.randn_like(full["m_b"][1][8:]) * 25.0)
+    strict_gate = DualAnytimeGate(max_replay_kl=0.02, min_plasticity_ratio=0.99, max_orth_leak=1e-5)
+
+    for mode in ("expandable_nullspace", "nullspace"):
+        before_sd = {k: v.detach().clone() for k, v in hub.decoders["m_b"].state_dict().items()}
+        rec = continual_adapt_spoke(
+            hub,
+            "m_b",
+            task_a,
+            poisoned_b,
+            mode=mode,
+            delta_r=8,
+            steps=6,
+            lr=3e-2,
+            rank=4,
+            gate=strict_gate,
+            unconstrained_task_b_gain=1e6,
+        )
+        assert not rec.promoted
+        after_sd = hub.decoders["m_b"].state_dict()
+        assert set(before_sd.keys()) == set(after_sd.keys())
+        max_drift = max(float((after_sd[k] - before_sd[k]).abs().max().item()) for k in before_sd)
+        assert max_drift == 0.0, f"mode={mode} left residual weight drift {max_drift}"

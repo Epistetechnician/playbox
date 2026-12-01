@@ -1,0 +1,35 @@
+name: Private Above-Parity CI & Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  security-and-ci:
+    runs-on: [self-hosted, private-ci]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Secret & Key Leak Scan (gitleaks)
+        run: |
+          if command -v gitleaks >/dev/null; then
+            gitleaks detect --no-banner --redact --source .
+          fi
+
+      - name: Dependency CVE Scan (osv-scanner)
+        run: |
+          if command -v osv-scanner >/dev/null; then
+            osv-scanner scan .
+          fi
+
+      - name: Repo Above-Parity Check (--full)
+        run: |
+          chmod +x scripts/check
+          ./scripts/check --full

@@ -1,0 +1,21 @@
+when:
+  - event: push
+    branch: main
+  - event: [pull_request, manual]
+
+steps:
+  - name: security-and-secrets
+    image: zricethezav/gitleaks:latest
+    commands:
+      - gitleaks detect --no-git --config .gitleaks.toml --no-banner --redact --source .
+
+  - name: rust-latent-verification
+    image: rust:1-bookworm
+    commands:
+      - cargo test -p playbox-net --test latent --quiet
+
+  - name: python-lint
+    image: python:3.12-slim
+    commands:
+      - pip install -q ruff
+      - ruff check --no-cache .

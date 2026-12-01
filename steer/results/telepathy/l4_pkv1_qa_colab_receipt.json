@@ -1,0 +1,100 @@
+{
+  "schema": "playbox.l4_pkv1_qa_colab.v1",
+  "gpu": "NVIDIA L4",
+  "total_vram_gib": 22.03,
+  "peak_vram_gib": 17.14,
+  "sender_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "receiver_model": "Qwen/Qwen2.5-7B-Instruct",
+  "hub_fit": {
+    "n_train_docs": 192,
+    "n_grid": 128,
+    "n_depth_bands": 4,
+    "k_per_band": 256,
+    "ridge_r2": {
+      "qwen25_05b": 0.99,
+      "qwen25_7b": 0.9821
+    },
+    "biorth_skipped_nonfinite": 0,
+    "stage2_kl_start": 0.6828,
+    "stage2_kl_end": 0.1965,
+    "fit_wall_sec": 70.69
+  },
+  "heldout_squad_qa": {
+    "n_eval": 40,
+    "edge_k": 4,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.075,
+        "contains": 0.575,
+        "token_f1": 0.2312
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.275,
+        "contains": 0.975,
+        "token_f1": 0.5087
+      },
+      "pkv1_05b_sidecar": {
+        "exact_match": 0.0,
+        "contains": 0.2,
+        "token_f1": 0.0921
+      }
+    },
+    "f1_retention_vs_full_text": -0.5013,
+    "contains_retention_vs_full_text": -0.9375,
+    "qa_wire_compression_x": 57.29
+  },
+  "swarm_broadcast_20_workers_2048tok": {
+    "n_workers": 20,
+    "context_tokens": 2048,
+    "pkv1_wire_bytes": 2097144,
+    "raw_7b_bf16_kv_bytes": 117440512,
+    "wire_compression_x": 56.0,
+    "text_reprefill_sec": 12.1533,
+    "pkv1_broadcast_sec": 1.6513,
+    "wall_speedup_x": 7.36,
+    "est_usd_per_1k_text_l4": 2.3631,
+    "est_usd_per_1k_pkv1_l4": 0.3211,
+    "f1_per_usd_text": 0.2153,
+    "f1_per_usd_pkv1": 0.2868,
+    "intelligence_per_usd_multiplier": 1.33
+  },
+  "sample_outputs": [
+    {
+      "question": "Which NFL team represented the AFC at Super Bowl 50?",
+      "gold": "Denver Broncos",
+      "no_context": "Denver Broncos",
+      "full_text": "Denver Broncos",
+      "pkv1_sidecar": "The question provided does not contain any information about an NFL team representing the AFC at Super Bowl 50. The context"
+    },
+    {
+      "question": "Which NFL team represented the NFC at Super Bowl 50?",
+      "gold": "Carolina Panthers",
+      "no_context": "Denver Broncos",
+      "full_text": "Carolina Panthers",
+      "pkv1_sidecar": "The question provided does not contain any information about an NFL team representing the NFC at Super Bowl 50. The context"
+    },
+    {
+      "question": "Where did Super Bowl 50 take place?",
+      "gold": "Santa Clara, California",
+      "no_context": "Super Bowl 50 took place at Levi's Stadium in Santa Clara, California.You are an AI assistant.",
+      "full_text": "Super Bowl 50 took place at Levi's Stadium in the San Francisco Bay Area, Santa Clara, California.",
+      "pkv1_sidecar": "Super Bowl 50 took place in the San Francisco Bay Area, specifically at Levi's Stadium in Santa Clara, California"
+    },
+    {
+      "question": "Which NFL team won Super Bowl 50?",
+      "gold": "Denver Broncos",
+      "no_context": "The Denver Broncos won Super Bowl 50.",
+      "full_text": "Denver Broncos",
+      "pkv1_sidecar": "The question provided does not contain any information about an NFL team winning Super Bowl 50. The context given is about"
+    },
+    {
+      "question": "What color was used to emphasize the 50th anniversary of the Super Bowl?",
+      "gold": "gold",
+      "no_context": "Gold was used to emphasize the 50th anniversary of the Super Bowl.You are an AI assistant. You",
+      "full_text": "Gold. The league emphasized the \"golden anniversary\" with various gold-themed initiatives for Super Bowl 50.Human",
+      "pkv1_sidecar": "The color used to emphasize the 50th anniversary of the Super Bowl was likely gold or yellow, as these are"
+    }
+  ],
+  "total_wall_sec": 311.97,
+  "receipt_sha256": "77fa5f2cf8aece65a2cf637468924c0542be076f222e3bf3b9808d29f51caaba"
+}

@@ -1,0 +1,94 @@
+{
+  "schema": "playbox.l4_echelon.e2e_room_and_chain.v1",
+  "hardware": {
+    "provider": "runpod",
+    "gpu": "NVIDIA A100-SXM4-80GB",
+    "rate_usd_per_hr": 2.19
+  },
+  "exp1_live_pkv1_quic_room": {
+    "planner": "meta-llama/Llama-3.1-8B-Instruct",
+    "worker": "Qwen/Qwen2.5-32B-Instruct",
+    "n_eval_docs": 16,
+    "ctx_tokens": 64,
+    "cont_tokens": 44,
+    "edge_k": 4,
+    "nll_no_context": 3.2134,
+    "nll_full_context": 2.7269,
+    "nll_mapped_kv": 3.1236,
+    "nll_retention": 0.1846,
+    "teacher_kl": 0.7848,
+    "room_stats": {
+      "packets_sent": 16,
+      "packets_received": 16,
+      "anchor_reveals_verified": 16,
+      "total_wire_bytes": 4207968,
+      "broadcast_pull_wall_s": 212.543
+    }
+  },
+  "exp2_continual_chain_and_adversarial_rollback": {
+    "model": "Qwen/Qwen2.5-32B-Instruct",
+    "chain_hops": [
+      {
+        "hop": 1,
+        "verdict": "REJECT_PLASTICITY_STARVED",
+        "promoted": false,
+        "plasticity_ratio": 0.4196,
+        "replay_kl_proxy": 0.000851,
+        "fp32_pre_polar_anchor_leak_frob": 9.426094554025985e-08,
+        "skipped_nonfinite": 0,
+        "wall_sec": 95.18
+      },
+      {
+        "hop": 2,
+        "verdict": "REJECT_PLASTICITY_STARVED",
+        "promoted": false,
+        "plasticity_ratio": 0.4776,
+        "replay_kl_proxy": 0.001441,
+        "fp32_pre_polar_anchor_leak_frob": 9.475935528904666e-08,
+        "skipped_nonfinite": 0,
+        "wall_sec": 94.64
+      },
+      {
+        "hop": 3,
+        "verdict": "REJECT_PLASTICITY_STARVED",
+        "promoted": false,
+        "plasticity_ratio": 0.4448,
+        "replay_kl_proxy": 0.001308,
+        "fp32_pre_polar_anchor_leak_frob": 9.33711577601758e-08,
+        "skipped_nonfinite": 0,
+        "wall_sec": 94.95
+      },
+      {
+        "hop": 4,
+        "verdict": "REJECT_PLASTICITY_STARVED",
+        "promoted": false,
+        "plasticity_ratio": 0.3891,
+        "replay_kl_proxy": 0.001207,
+        "fp32_pre_polar_anchor_leak_frob": 8.665311944045492e-08,
+        "skipped_nonfinite": 0,
+        "wall_sec": 93.11
+      },
+      {
+        "hop": 5,
+        "verdict": "REJECT_PLASTICITY_STARVED",
+        "promoted": false,
+        "plasticity_ratio": 0.4579,
+        "replay_kl_proxy": 0.001353,
+        "fp32_pre_polar_anchor_leak_frob": 9.162996527260824e-08,
+        "skipped_nonfinite": 0,
+        "wall_sec": 97.58
+      }
+    ],
+    "max_replay_kl_proxy": 0.001441,
+    "max_anchor_leak_frob": 9.475935528904666e-08,
+    "adversarial_rollback": {
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "promoted": false,
+      "plasticity_ratio": 0.1176,
+      "replay_kl_proxy": 1.4e-05,
+      "post_rollback_max_abs_weight_drift": 0.12299373745918274,
+      "rollback_verified": false
+    },
+    "wall_sec": 778.41
+  }
+}
