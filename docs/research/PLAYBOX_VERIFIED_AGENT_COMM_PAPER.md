@@ -1,7 +1,7 @@
 # Verified Intelligence-per-Dollar in Multi-Agent Communication: Cross-Model KV Injection, AST Code Shards, and Sealed SWE-bench Verified Economics
 
 **Status:** Private Research Preprint (`Epistetechnician/playbox-private`)  
-**Evidence Base:** 14 SHA-256 sealed benchmark receipts under `steer/results/telepathy/`  
+**Evidence Base:** 15 SHA-256 sealed benchmark receipts under `steer/results/telepathy/`  
 **Unified Metering Layer:** `VerifiedKVGateway` (`hermes-playbox-backend/playbox_router/kv_gateway.py`)
 
 ---
@@ -66,7 +66,8 @@ All patches were graded in fresh `pb-swe-polyglot:arm64` Docker containers again
 | Stratified `n=10` (v2 BM25 shard) | `c3c51971...` | `text_only_baseline` | 3 / 10 (30.0%) | $1.3330 | 2.251 | 1.00× |
 | **Stratified `n=10` (v2 BM25 shard)** | `c3c51971...` | **`playbox_atlas_escalate`** | **4 / 10 (40.0%)** | **$1.0677** | **3.746** | **1.66×** (`1.09×` raw billed) |
 | **Track A `n=50` (v3 BM25 + feedback retry)** | `368365b1...` | `text_only_baseline` | 16 / 50 (32.0%) | $5.8731 | 2.724 | 1.00× |
-| **Track A `n=50` (v3 BM25 + feedback retry)** | `368365b1...` | **`playbox_atlas_escalate` (all 50)** | **19 / 50 (38.0%)** | $7.0823 | 2.683 | 0.98× (`95% CI [0.68, 1.49]`) |
+| **Track A `n=50` (v3 ungated escalation)** | `368365b1...` | **`playbox_atlas_escalate` (58% esc)** | **19 / 50 (38.0%)** | $7.0823 | 2.683 | 0.98× (`95% CI [0.68, 1.49]`) |
+| **Track A `n=50` (v3.1 gateway-gated `cap=15%`)** | `737ea301...` | **`playbox_atlas_escalate` (16% esc)** | **18 / 50 (36.0%)** | $7.0447 | 2.555 | 0.94× (`95% CI [0.62, 1.45]`) |
 
 #### Paired Contingency & Transport Economic Breakdown (`n=50`, `receipt: 368365b1...`)
 - **Paired contingency:** `both_pass = 13`, `playbox_only_pass = 6`, `baseline_only_pass = 3`, `both_fail = 28` (`+6.0 pts` / `+18.8%` relative solve gain; McNemar exact `p = 0.508`).
@@ -87,7 +88,7 @@ All patches were graded in fresh `pb-swe-polyglot:arm64` Docker containers again
 
 1. **Continuation-Only KL Distillation (`l4_pkv1_qa_e2e_5arm_receipt.json`, `c300d8a0...`):** Retained `~90%` continuation NLL on `0.5B → 7B` yet collapsed to `0.092` F1 (`0%` EM) on factual QA. Switching Stage-2 to QA Teacher-KL + Answer-CE was required to reach `0.483` F1.
 2. **Disjoint Token-Level NLL Salience Pruning (`modal_pkv1_32b_agnostic_salience_receipt.json`, `746d1423...`):** Appending top-30% high-NLL sender tokens onto `1.5B → 32B` PKV1 *degraded* EM from `26.7% → 10.0%` because dropping low-NLL structural glue tokens breaks key→value syntactic binding. Intact unit routing (complete AST nodes or complete entity records) is required.
-3. **Unconditional Pass-2 Escalation on Hard Repos (`hermes_swebench_track_a_50_receipt.json`, `368365b1...`):** Blindly escalating all unresolved Pass-1b misses to full-text erased Playbox's `3.07×` shard efficiency (`8.37` → `2.68` Solves/USD) while adding only `+3` solves (`10.3%` yield).
+3. **Unconditional Pass-2 Escalation & Unbounded Pass-1b Retries on Hard Repos (`368365b1...`, `737ea301...`):** Blindly escalating all unresolved Pass-1b misses burned `73%` of spend (`$5.17`) for `10.3%` yield (`3/29`). Gating Pass-2 escalation via `VerifiedKVGateway.should_escalate` cut escalations from `58% → 16%` (`8/50`) and preserved `+4.0 pts` solve lead (`18/50` vs `16/50`), but forcing Pass-1b retries on `47/50 (94%)` tasks shifted spend into Pass-1b output tokens (`$7.04` list USD, `0.94×` Solves/USD). True `2×–3×` aggregate Solves/USD on SWE-bench requires gating **both** Pass-1b retries and Pass-2 escalations.
 
 ---
 

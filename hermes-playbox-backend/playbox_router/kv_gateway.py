@@ -63,6 +63,9 @@ class VerifiedKVGateway:
         self._contains_sum = 0.0
         self._cost_usd_total = 0.0
         self._transport_counts: dict[str, int] = {}
+        self._escalations_approved = 0
+        self._escalations_recorded = 0
+        self._escalation_solves = 0
 
     @staticmethod
     def select_transport(*, supports_kv_injection: bool, query_known: bool = False) -> str:
@@ -70,6 +73,36 @@ class VerifiedKVGateway:
         if supports_kv_injection:
             return "pkv1"
         return "text_brief_sidecar" if query_known else "hikvp_text_brief"
+
+    def should_escalate(
+        self,
+        *,
+        pass1_applied: bool,
+        online_passed: bool,
+        shard_chars: int,
+        full_chars: int,
+        need_more_context: bool = False,
+        max_escalation_rate: float = 0.20,
+        min_gain_ratio: float = 1.5,
+        min_escalation_yield: float = 0.20,
+    ) -> tuple[bool, str]:
+        """Budget- and yield-gated Pass-2 full-text escalation policy."""
+        if pass1_applied and online_passed:
+            return False, "pass1_verified"
+        if not need_more_context and pass1_applied:
+            return False, "keep_shard_patch"
+        if full_chars < int(max(1, shard_chars) * min_gain_ratio):
+            return False, "insufficient_context_gain"
+        if self._outcomes_recorded >= 5 and (
+            self._escalations_approved / max(1, self._outcomes_recorded)
+        ) >= max_escalation_rate:
+            return False, "escalation_budget_exhausted"
+        if self._escalations_recorded >= 5 and (
+            self._escalation_solves / self._escalations_recorded
+        ) < min_escalation_yield:
+            return False, "escalation_yield_below_floor"
+        self._escalations_approved += 1
+        return True, "approved"
 
     def record_outcome(
         self,
@@ -87,6 +120,10 @@ class VerifiedKVGateway:
         self._contains_sum += float(contains)
         if solved:
             self._solves_total += 1
+        if "escalated" in transport:
+            self._escalations_recorded += 1
+            if solved:
+                self._escalation_solves += 1
         self._transport_counts[transport] = self._transport_counts.get(transport, 0) + 1
 
     @classmethod

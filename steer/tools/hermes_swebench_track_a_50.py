@@ -204,7 +204,16 @@ def _extract_any_tar(tar_path: Path, dest: Path) -> None:
             tf.extractall(dest)
 
 
-def _eval_one_instance(iid: str, slice_dir: Path) -> dict:
+def _eval_one_instance(
+    iid: str,
+    slice_dir: Path,
+    *,
+    gated_escalation: bool = False,
+    gate_gw: VerifiedKVGateway | None = None,
+    gate_lock: threading.Lock | None = None,
+    max_escalation_rate: float = 0.15,
+    cached_baseline: dict | None = None,
+) -> dict:
     inst_meta = json.loads((slice_dir / f"{iid}.inst.json").read_text())
     tar_path = Path(inst_meta["pb_host_tar"]) if inst_meta.get("pb_host_tar") and Path(inst_meta["pb_host_tar"]).exists() else (
         slice_dir / "tars" / f"{iid}.tar" if (slice_dir / "tars" / f"{iid}.tar").exists() else slice_dir / "tars" / f"{iid}.tar.gz"
@@ -234,9 +243,9 @@ def _eval_one_instance(iid: str, slice_dir: Path) -> dict:
         shard_context = shard_res["brief"]
         shard_sha = shard_res["shard_sha256"]
 
-        # --- ARM B FIRST (cold): AtlasCodeShard -> Non-Oracle Feedback Retry -> Conditional Escalation ---
+        # --- ARM B FIRST (cold): AtlasCodeShard -> Non-Oracle Feedback Retry -> Gated Escalation ---
         resp_b1, u_b1, wall_b1 = base_harness._call_hermes(
-            base_harness._build_prompt(problem, shard_context, allow_escalate=True)
+            base_harness._build_prompt(problem, shard_context, allow_escalate=(not gated_escalation))
         )
         need_more, edits_b1 = base_harness._parse_edits(resp_b1)
         ok_b, diff_b, status_b = (
@@ -247,6 +256,7 @@ def _eval_one_instance(iid: str, slice_dir: Path) -> dict:
         u_b = dict(u_b1)
         wall_b = wall_b1
         escalated = False
+        escalation_gate_reason = "not_needed"
         retried_shard = False
         online_feedback = ""
         transport_b = "text_brief_sidecar"
@@ -283,33 +293,73 @@ def _eval_one_instance(iid: str, slice_dir: Path) -> dict:
                 need_more = True
                 ok_b = False
 
-        # Pass 2: Conditional escalation to full-file text context ONLY if shard + feedback retry still failed
+        # Pass 2: Conditional escalation to full-file text context (gated via VerifiedKVGateway when enabled)
         if not ok_b or need_more:
-            escalated = True
-            transport_b = "atlas_escalated_raw_text"
-            resp_b2, u_b2, wall_b2 = base_harness._call_hermes(
-                base_harness._build_prompt(problem, full_context, allow_escalate=False)
-            )
-            _, edits_b2 = base_harness._parse_edits(resp_b2)
-            ok_b, diff_b, status_b = base_harness._apply_edits_and_diff(tmp_repo, edits_b2)
-            for k in u_b:
-                u_b[k] += u_b2[k]
-            wall_b += wall_b2
+            allow_pass2 = True
+            escalation_gate_reason = "ungated"
+            if gated_escalation and gate_gw is not None:
+                if gate_lock is not None:
+                    with gate_lock:
+                        allow_pass2, escalation_gate_reason = gate_gw.should_escalate(
+                            pass1_applied=ok_b,
+                            online_passed=online_ok,
+                            shard_chars=len(shard_context),
+                            full_chars=len(full_context),
+                            need_more_context=need_more,
+                            max_escalation_rate=max_escalation_rate,
+                        )
+                else:
+                    allow_pass2, escalation_gate_reason = gate_gw.should_escalate(
+                        pass1_applied=ok_b,
+                        online_passed=online_ok,
+                        shard_chars=len(shard_context),
+                        full_chars=len(full_context),
+                        need_more_context=need_more,
+                        max_escalation_rate=max_escalation_rate,
+                    )
+            if allow_pass2:
+                escalated = True
+                transport_b = "atlas_escalated_raw_text"
+                resp_b2, u_b2, wall_b2 = base_harness._call_hermes(
+                    base_harness._build_prompt(problem, full_context, allow_escalate=False)
+                )
+                _, edits_b2 = base_harness._parse_edits(resp_b2)
+                ok_b, diff_b, status_b = base_harness._apply_edits_and_diff(tmp_repo, edits_b2)
+                for k in u_b:
+                    u_b[k] += u_b2[k]
+                wall_b += wall_b2
         cost_b = base_harness._cost_usd(u_b)
 
-        # --- ARM A SECOND: Text-Only Baseline ---
-        resp_a, u_a, wall_a = base_harness._call_hermes(
-            base_harness._build_prompt(problem, full_context, allow_escalate=False)
-        )
-        _, edits_a = base_harness._parse_edits(resp_a)
-        ok_a, diff_a, status_a = base_harness._apply_edits_and_diff(tmp_repo, edits_a)
-        cost_a = base_harness._cost_usd(u_a)
+        # --- ARM A SECOND: Text-Only Baseline (or sealed paired baseline) ---
+        if cached_baseline is not None:
+            base_rec = dict(cached_baseline)
+        else:
+            resp_a, u_a, wall_a = base_harness._call_hermes(
+                base_harness._build_prompt(problem, full_context, allow_escalate=False)
+            )
+            _, edits_a = base_harness._parse_edits(resp_a)
+            ok_a, diff_a, status_a = base_harness._apply_edits_and_diff(tmp_repo, edits_a)
+            cost_a = base_harness._cost_usd(u_a)
+            grade_a = swe_score.score(iid, diff_a) if ok_a else {"resolved": False, "applied": False, "tail": status_a}
+            base_rec = {
+                "applied": ok_a,
+                "status": status_a,
+                "resolved": bool(grade_a.get("resolved", False)),
+                "input_tokens": u_a["input_tokens"],
+                "output_tokens": u_a["output_tokens"],
+                "cost_usd": round(cost_a, 6),
+                "wall_sec": round(wall_a, 2),
+            }
 
-        # --- Official Sealed Docker Holdout Grading ---
-        grade_a = swe_score.score(iid, diff_a) if ok_a else {"resolved": False, "applied": False, "tail": status_a}
+        # --- Official Sealed Docker Holdout Grading (Playbox Arm B) ---
         grade_b = swe_score.score(iid, diff_b) if ok_b else {"resolved": False, "applied": False, "tail": status_b}
-        res_a = bool(grade_a.get("resolved", False))
         res_b = bool(grade_b.get("resolved", False))
+        if gated_escalation and gate_gw is not None:
+            if gate_lock is not None:
+                with gate_lock:
+                    gate_gw.record_outcome(cost_usd=cost_b, f1=1.0 if res_b else 0.0, contains=1.0 if res_b else 0.0, solved=res_b, transport=transport_b)
+            else:
+                gate_gw.record_outcome(cost_usd=cost_b, f1=1.0 if res_b else 0.0, contains=1.0 if res_b else 0.0, solved=res_b, transport=transport_b)
 
         return {
             "instance_id": iid,
@@ -317,20 +367,13 @@ def _eval_one_instance(iid: str, slice_dir: Path) -> dict:
             "shard_sha256": shard_sha,
             "full_context_chars": len(full_context),
             "shard_context_chars": len(shard_context),
-            "text_only_baseline": {
-                "applied": ok_a,
-                "status": status_a,
-                "resolved": res_a,
-                "input_tokens": u_a["input_tokens"],
-                "output_tokens": u_a["output_tokens"],
-                "cost_usd": round(cost_a, 6),
-                "wall_sec": round(wall_a, 2),
-            },
+            "text_only_baseline": base_rec,
             "playbox_atlas_escalate": {
                 "applied": ok_b,
                 "status": status_b,
                 "retried_shard": retried_shard,
                 "escalated": escalated,
+                "escalation_gate_reason": escalation_gate_reason,
                 "transport": transport_b,
                 "resolved": res_b,
                 "input_tokens": u_b["input_tokens"],
@@ -376,33 +419,62 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=50)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--resume", action="store_true")
+    ap.add_argument("--gated-escalation", action="store_true")
+    ap.add_argument("--max-escalation-rate", type=float, default=0.15)
+    ap.add_argument("--reuse-baseline-receipt", type=Path, default=None)
+    ap.add_argument("--out-receipt", type=Path, default=None)
     args = ap.parse_args()
+
+    out_receipt = args.out_receipt or (
+        OUT_RECEIPT.with_name("hermes_swebench_track_a_50_gated_receipt.json")
+        if args.gated_escalation
+        else OUT_RECEIPT
+    )
+    ckpt_path = out_receipt.with_suffix(".jsonl")
 
     os.environ["PB_SWE_DIR"] = str(args.slice_dir)
     os.environ["PB_KEEP_SWEBENCH_IMAGE"] = "1"
 
     selected = _select_stratified(args.slice_dir, args.limit)
+    baseline_by_id: dict[str, dict] = {}
+    if args.reuse_baseline_receipt and args.reuse_baseline_receipt.exists():
+        prev = json.loads(args.reuse_baseline_receipt.read_text())
+        for r in prev.get("per_instance", []):
+            baseline_by_id[r["instance_id"]] = r["text_only_baseline"]
+
     done_by_id: dict[str, dict] = {}
-    if args.resume and CHECKPOINT_PATH.exists():
-        for line in CHECKPOINT_PATH.read_text().splitlines():
+    if args.resume and ckpt_path.exists():
+        for line in ckpt_path.read_text().splitlines():
             if line.strip():
                 rec = json.loads(line)
                 done_by_id[rec["instance_id"]] = rec
-    elif not args.resume and CHECKPOINT_PATH.exists():
-        CHECKPOINT_PATH.unlink()
+    elif not args.resume and ckpt_path.exists():
+        ckpt_path.unlink()
 
     todo = [iid for iid in selected if iid not in done_by_id]
-    print(f"[track_a_50] Total={len(selected)} | Cached={len(done_by_id)} | Running={len(todo)} | Workers={args.workers} | Model={MODEL}")
+    print(
+        f"[track_a_50] Total={len(selected)} | Cached={len(done_by_id)} | Running={len(todo)} "
+        f"| Workers={args.workers} | Gated={args.gated_escalation} (cap={args.max_escalation_rate}) | Model={MODEL}"
+    )
 
     lock = threading.Lock()
+    gate_gw = VerifiedKVGateway([], {"model_id": MODEL})
     t_all = time.perf_counter()
 
     def _run_and_log(iid: str) -> dict:
-        rec = _eval_one_instance(iid, args.slice_dir)
+        rec = _eval_one_instance(
+            iid,
+            args.slice_dir,
+            gated_escalation=args.gated_escalation,
+            gate_gw=gate_gw,
+            gate_lock=lock,
+            max_escalation_rate=args.max_escalation_rate,
+            cached_baseline=baseline_by_id.get(iid),
+        )
         with lock:
             done_by_id[iid] = rec
-            CHECKPOINT_PATH.parent.mkdir(parents=True, exist_ok=True)
-            with CHECKPOINT_PATH.open("a", encoding="utf-8") as fh:
+            ckpt_path.parent.mkdir(parents=True, exist_ok=True)
+            with ckpt_path.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
             a = rec["text_only_baseline"]
             b = rec["playbox_atlas_escalate"]
@@ -410,7 +482,7 @@ def main() -> None:
                 f"  [{len(done_by_id)}/{len(selected)}] {iid}: "
                 f"BASE={'PASS' if a['resolved'] else 'FAIL'} (${a['cost_usd']:.4f}, {a['input_tokens']} in) | "
                 f"PLAYBOX={'PASS' if b['resolved'] else 'FAIL'} (${b['cost_usd']:.4f}, {b['input_tokens']} in, "
-                f"retry={b['retried_shard']}, esc={b['escalated']})",
+                f"retry={b['retried_shard']}, esc={b['escalated']}, gate={b.get('escalation_gate_reason', '')})",
                 flush=True,
             )
         return rec
@@ -495,11 +567,11 @@ def main() -> None:
     }
     canon = json.dumps(receipt, sort_keys=True).encode("utf-8")
     receipt["receipt_sha256"] = hashlib.sha256(canon).hexdigest()
-    OUT_RECEIPT.parent.mkdir(parents=True, exist_ok=True)
-    OUT_RECEIPT.write_text(json.dumps(receipt, indent=2))
+    out_receipt.parent.mkdir(parents=True, exist_ok=True)
+    out_receipt.write_text(json.dumps(receipt, indent=2))
     print("\n=== SWE-BENCH TRACK A (n=50) SEALED RECEIPT ===")
     print(json.dumps({k: v for k, v in receipt.items() if k != "per_instance"}, indent=2))
-    print(f"\nSaved to: {OUT_RECEIPT}")
+    print(f"\nSaved to: {out_receipt}")
 
 
 if __name__ == "__main__":

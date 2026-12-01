@@ -125,3 +125,35 @@ def test_atlas_code_shard_bm25_traceback_and_long_method(tmp_path):
     assert res["ok"] is True
     assert res["symbols"][0] == "executor.py::MigrationExecutor.apply_migration"
     assert "return x + 999" in res["brief"]
+
+
+def test_gateway_gated_escalation_budget_and_yield():
+    gw = VerifiedKVGateway([], {"model_id": "claude-sonnet-5"})
+    ok, reason = gw.should_escalate(
+        pass1_applied=True, online_passed=True, shard_chars=10000, full_chars=70000
+    )
+    assert (ok, reason) == (False, "pass1_verified")
+
+    ok, reason = gw.should_escalate(
+        pass1_applied=False, online_passed=False, shard_chars=60000, full_chars=70000
+    )
+    assert (ok, reason) == (False, "insufficient_context_gain")
+
+    # Approve first escalation when shard is compact and Pass-1 failed
+    ok, reason = gw.should_escalate(
+        pass1_applied=False, online_passed=False, shard_chars=15000, full_chars=70000
+    )
+    assert (ok, reason) == (True, "approved")
+
+    # After 5 failed escalations, yield guard blocks further escalations
+    for _ in range(5):
+        gw.record_outcome(cost_usd=0.10, solved=False, transport="atlas_escalated_raw_text")
+    ok, reason = gw.should_escalate(
+        pass1_applied=False,
+        online_passed=False,
+        shard_chars=15000,
+        full_chars=70000,
+        max_escalation_rate=1.0,
+        min_escalation_yield=0.20,
+    )
+    assert (ok, reason) == (False, "escalation_yield_below_floor")
