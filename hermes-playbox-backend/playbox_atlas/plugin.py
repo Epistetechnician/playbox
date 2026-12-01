@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 
+from playbox_router.kv_gateway import VerifiedKVGateway
+
 from .code_shard import AtlasCodeShard
 from .hikvp import HiKVPIndex, format_brief
 from .kg2kv import build_repo_triples, load_room_memory_jsonl
@@ -12,6 +14,7 @@ from .kg2kv import build_repo_triples, load_room_memory_jsonl
 _CACHED_INDEX: tuple[str, HiKVPIndex] | None = None
 _CACHED_PARAMETRIC: tuple[str, object, list, dict] | None = None
 _CACHED_CODE_SHARD: tuple[str, AtlasCodeShard] | None = None
+_GATEWAY = VerifiedKVGateway([], {"model_id": "hermes-live-session"})
 
 
 def _load_index() -> HiKVPIndex | None:
@@ -94,18 +97,33 @@ def query_parametric_atlas(query: str, top_clusters: int = 2) -> dict:
 
 
 def query_code_shard(query: str, max_nodes: int = 3, expand_hops: bool = False) -> dict:
-    """Return a SHA-bound AST symbol/call shard over PLAYBOX_ATLAS_REPO (or cwd) to cut frontier prompt tokens ~20x."""
+    """Return a SHA-bound multi-language AST/symbol shard over PLAYBOX_ATLAS_REPO (or cwd), metered by VerifiedKVGateway."""
     global _CACHED_CODE_SHARD
     repo_path = os.environ.get("PLAYBOX_ATLAS_REPO", "").strip() or os.getcwd()
     if not Path(repo_path).is_dir():
         return {"ok": False, "error": f"repo dir not found: {repo_path}"}
     if _CACHED_CODE_SHARD is None or _CACHED_CODE_SHARD[0] != repo_path:
         _CACHED_CODE_SHARD = (repo_path, AtlasCodeShard.from_repo(repo_path))
-    return _CACHED_CODE_SHARD[1].retrieve(
+    res = _CACHED_CODE_SHARD[1].retrieve(
         query,
         max_nodes=max(1, min(int(max_nodes), 8)),
         expand_hops=bool(expand_hops),
     )
+    transport = _GATEWAY.select_transport(supports_kv_injection=False, query_known=bool(query.strip()))
+    _GATEWAY.record_outcome(
+        cost_usd=0.0,
+        f1=1.0 if res.get("ok") else 0.0,
+        contains=bool(res.get("ok")),
+        solved=bool(res.get("ok")),
+        transport=transport,
+    )
+    res["gateway_transport"] = transport
+    return res
+
+
+def get_gateway_receipt() -> dict:
+    """Return the live VerifiedKVGateway metering receipt for the current Hermes session."""
+    return _GATEWAY.receipt_summary()
 
 
 def register(ctx):
@@ -141,15 +159,15 @@ def register(ctx):
     cs_schema = {
         "name": "atlas_code_shard",
         "description": (
-            "SHA-bound Python AST symbol/call-graph shard lookup over the repository. "
-            "Use instead of loading full multi-file source bundles to cut frontier input tokens ~18x-29x."
+            "SHA-bound multi-language (Python, Rust, TypeScript/JS, Go) symbol/call-graph shard lookup over the repository, "
+            "metered by VerifiedKVGateway. Use instead of loading full multi-file source bundles to cut frontier input tokens."
         ),
         "parameters": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Function, class, constant, or bug description"},
-                "max_nodes": {"type": "integer", "description": "Top AST nodes to include (1-8, default 3)"},
-                "expand_hops": {"type": "boolean", "description": "Include 1-hop AST callees (default false)"},
+                "query": {"type": "string", "description": "Function, class, struct, trait, or bug description"},
+                "max_nodes": {"type": "integer", "description": "Top symbol nodes to include (1-8, default 3)"},
+                "expand_hops": {"type": "boolean", "description": "Include 1-hop callees (default false)"},
             },
             "required": ["query"],
         },
@@ -170,6 +188,19 @@ def register(ctx):
         schema=cs_schema,
         handler=_cs_handler,
         description=cs_schema["description"],
+    )
+
+    rc_schema = {
+        "name": "atlas_gateway_receipt",
+        "description": "Return the live VerifiedKVGateway metering receipt (transports, solve rate, Solves/USD) for this session.",
+        "parameters": {"type": "object", "properties": {}, "required": []},
+    }
+    ctx.register_tool(
+        name="atlas_gateway_receipt",
+        toolset="file",
+        schema=rc_schema,
+        handler=lambda args, **_: json.dumps(get_gateway_receipt()),
+        description=rc_schema["description"],
     )
 
     if os.environ.get("PLAYBOX_ATLAS_SHARD", "").strip():

@@ -157,3 +157,75 @@ def test_gateway_gated_escalation_budget_and_yield():
         min_escalation_yield=0.20,
     )
     assert (ok, reason) == (False, "escalation_yield_below_floor")
+
+
+def test_atlas_code_shard_multilang_and_live_gateway_metering(tmp_path, monkeypatch):
+    from playbox_atlas.code_shard import AtlasCodeShard
+    from playbox_atlas import plugin
+
+    (tmp_path / "router.rs").write_text(
+        "pub struct LeaseGuard;\n\n"
+        "impl LeaseGuard {\n"
+        "    pub fn verify_lease(&self, id: u64) -> bool {\n"
+        "        check_expiry(id)\n"
+        "    }\n"
+        "}\n\n"
+        "fn check_expiry(id: u64) -> bool {\n"
+        "    id > 0\n"
+        "}\n"
+    )
+    (tmp_path / "client.ts").write_text(
+        "export class GatewayClient {\n"
+        "  fetchShard(query: string): string {\n"
+        "    return formatPacket(query);\n"
+        "  }\n"
+        "}\n\n"
+        "export const formatPacket = (q: string): string => {\n"
+        "  return q.trim();\n"
+        "};\n"
+    )
+    (tmp_path / "worker.go").write_text(
+        "package worker\n\n"
+        "type Runner struct{}\n\n"
+        "func (r *Runner) ExecuteTask(id string) error {\n"
+        "    return validateTask(id)\n"
+        "}\n\n"
+        "func validateTask(id string) error {\n"
+        "    return nil\n"
+        "}\n"
+    )
+
+    shard = AtlasCodeShard.from_repo(tmp_path)
+    rs = shard.retrieve("panic at router.rs:5 in LeaseGuard::verify_lease", max_nodes=1, expand_hops=True)
+    assert rs["ok"] is True
+    assert "router.rs::LeaseGuard::verify_lease" in rs["symbols"]
+    assert any("check_expiry" in s for s in rs["symbols"])
+
+    ts = shard.retrieve("client.ts:2 GatewayClient", max_nodes=1, expand_hops=True)
+    assert ts["ok"] is True
+    assert any("GatewayClient" in s for s in ts["symbols"])
+    assert any("formatPacket" in s for s in ts["symbols"])
+
+    go = shard.retrieve("Runner.ExecuteTask worker.go:5", max_nodes=1, expand_hops=True)
+    assert go["ok"] is True
+    assert "worker.go::Runner.ExecuteTask" in go["symbols"]
+    assert any("validateTask" in s for s in go["symbols"])
+
+    monkeypatch.setenv("PLAYBOX_ATLAS_REPO", str(tmp_path))
+    plugin._CACHED_CODE_SHARD = None
+    registered = {}
+
+    class _Ctx:
+        def register_tool(self, *, name, **kwargs):
+            registered[name] = kwargs
+
+    plugin.register(_Ctx())
+    assert "atlas_code_shard" in registered
+    assert "atlas_gateway_receipt" in registered
+
+    out = plugin.query_code_shard("LeaseGuard::verify_lease", max_nodes=1)
+    assert out["ok"] is True
+    assert out["gateway_transport"] == "text_brief_sidecar"
+    rc = plugin.get_gateway_receipt()
+    assert rc["intelligence_per_usd"]["outcomes_recorded"] >= 1
+    assert rc["intelligence_per_usd"]["transport_counts"].get("text_brief_sidecar", 0) >= 1

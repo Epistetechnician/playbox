@@ -47,8 +47,116 @@ class ASTCodeNode:
     kind: str = "function"
 
 
+_DEFAULT_EXTENSIONS: tuple[str, ...] = (".py", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".go")
+
+_CALL_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+_RUST_ITEM_RE = re.compile(
+    r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?"
+    r"(?:(fn)\s+([A-Za-z_][A-Za-z0-9_]*)|(struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)"
+    r"|(impl)(?:<[^>]*>)?\s+(?:[A-Za-z0-9_:<>]+\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*))"
+)
+_TS_ITEM_RE = re.compile(
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:async\s+)?"
+    r"(?:(function)\s+([A-Za-z_$][A-Za-z0-9_$]*)|(class|interface|type)\s+([A-Za-z_$][A-Za-z0-9_$]*)"
+    r"|(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s+)?\([^)]*\)\s*(?::[^=]+)?=>)"
+)
+_GO_ITEM_RE = re.compile(
+    r"^\s*(?:func\s+(?:\(\s*[A-Za-z_][A-Za-z0-9_]*\s+\*?([A-Za-z_][A-Za-z0-9_]*)\s*\)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\("
+    r"|type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(struct|interface)\b)"
+)
+
+
+def _find_brace_end(lines: list[str], start_idx: int, max_lines: int) -> int:
+    depth = 0
+    seen_open = False
+    limit = min(len(lines), start_idx + max_lines)
+    for idx in range(start_idx, limit):
+        for ch in lines[idx]:
+            if ch == "{":
+                depth += 1
+                seen_open = True
+            elif ch == "}":
+                depth -= 1
+                if seen_open and depth <= 0:
+                    return idx + 1
+        if not seen_open and lines[idx].rstrip().endswith(";"):
+            return idx + 1
+    return limit
+
+
+def _extract_brace_nodes(
+    fp: pathlib.Path,
+    rel: str,
+    src: str,
+    *,
+    max_node_lines: int = 220,
+) -> list[ASTCodeNode]:
+    ext = fp.suffix.lower()
+    lines = src.splitlines()
+    nodes: list[ASTCodeNode] = []
+    scope_stack: list[tuple[str, int]] = []  # (prefix, end_lineno)
+
+    for idx, line in enumerate(lines):
+        lineno = idx + 1
+        while scope_stack and lineno > scope_stack[-1][1]:
+            scope_stack.pop()
+        prefix = scope_stack[-1][0] if scope_stack else ""
+        name = ""
+        kind = "function"
+        qname = ""
+
+        if ext == ".rs":
+            m = _RUST_ITEM_RE.match(line)
+            if not m:
+                continue
+            if m.group(1):
+                name, kind = m.group(2), "function"
+                qname = f"{prefix}::{name}" if prefix else name
+            elif m.group(3):
+                name, kind = m.group(4), "class"
+                qname = name
+            elif m.group(5):
+                name, kind = m.group(6), "class"
+                qname = name
+        elif ext in (".ts", ".tsx", ".js", ".jsx", ".mjs"):
+            m = _TS_ITEM_RE.match(line)
+            if not m:
+                continue
+            if m.group(1):
+                name, kind = m.group(2), "function"
+            elif m.group(3):
+                name, kind = m.group(4), "class"
+            elif m.group(5):
+                name, kind = m.group(5), "function"
+            qname = f"{prefix}.{name}" if prefix else name
+        elif ext == ".go":
+            m = _GO_ITEM_RE.match(line)
+            if not m:
+                continue
+            if m.group(2):
+                recv, name = m.group(1) or "", m.group(2)
+                kind = "function"
+                qname = f"{recv}.{name}" if recv else name
+            else:
+                name, kind = m.group(3), "class"
+                qname = name
+        else:
+            continue
+
+        cap = 90 if kind == "class" else max_node_lines
+        end = _find_brace_end(lines, idx, cap)
+        seg = "\n".join(lines[idx:end])
+        calls = frozenset(c for c in _CALL_RE.findall(seg) if c != name and c.lower() not in _STOPWORDS)
+        nodes.append(ASTCodeNode(fp.name, rel, name, lineno, end, seg, calls, qname, kind))
+        if kind == "class":
+            full_end = _find_brace_end(lines, idx, 2000)
+            scope_stack.append((qname, full_end))
+
+    return nodes
+
+
 class AtlasCodeShard:
-    """Indexes Python source files into AST symbol/call nodes and emits SHA-bound shards."""
+    """Indexes Python, Rust, TypeScript/JS, and Go source files into symbol/call nodes and emits SHA-bound shards."""
 
     def __init__(self, nodes: list[ASTCodeNode]) -> None:
         self.nodes = nodes
@@ -70,11 +178,17 @@ class AtlasCodeShard:
         for fp in files:
             try:
                 src = fp.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            rel = str(fp.relative_to(root)) if root and fp.is_relative_to(root) else fp.name
+            if fp.suffix.lower() != ".py":
+                nodes.extend(_extract_brace_nodes(fp, rel, src, max_node_lines=max_node_lines))
+                continue
+            try:
                 tree = ast.parse(src)
-            except (OSError, SyntaxError):
+            except SyntaxError:
                 continue
             lines = src.splitlines()
-            rel = str(fp.relative_to(root)) if root and fp.is_relative_to(root) else fp.name
 
             def _visit(node: ast.AST, prefix: str = "") -> None:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -108,11 +222,20 @@ class AtlasCodeShard:
         return cls(nodes)
 
     @classmethod
-    def from_repo(cls, repo_dir: str | pathlib.Path, *, max_files: int = 200) -> "AtlasCodeShard":
+    def from_repo(
+        cls,
+        repo_dir: str | pathlib.Path,
+        *,
+        max_files: int = 300,
+        extensions: tuple[str, ...] = _DEFAULT_EXTENSIONS,
+    ) -> "AtlasCodeShard":
         root = pathlib.Path(repo_dir).resolve()
         skip = {".git", ".venv", "venv", "node_modules", "__pycache__", "target", ".tox", "dist", "build"}
+        ext_set = {e.lower() for e in extensions}
         files: list[pathlib.Path] = []
-        for p in sorted(root.rglob("*.py")):
+        for p in sorted(root.rglob("*")):
+            if p.suffix.lower() not in ext_set or not p.is_file():
+                continue
             if any(part in skip for part in p.parts):
                 continue
             files.append(p)
@@ -124,12 +247,14 @@ class AtlasCodeShard:
         n_docs = max(1, len(self.nodes))
         q_toks = list(dict.fromkeys(_tokenize_ident(query)))
         q_raw_idents = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", query))
-        # Extract traceback file:line references and mentioned .py paths
+        # Extract traceback file:line references and mentioned source paths across supported languages
         tb_hits: list[tuple[str, int]] = []
-        for m in re.finditer(r'File\s+"([^"]+\.py)",\s*line\s+(\d+)', query):
+        for m in re.finditer(r'File\s+"([^"]+\.(?:py|rs|tsx?|jsx?|mjs|go))",\s*line\s+(\d+)', query):
             tb_hits.append((m.group(1).replace("\\", "/"), int(m.group(2))))
-        py_mentions = set(re.findall(r"[A-Za-z0-9_./-]+\.py\b", query))
-        qual_mentions = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*", query))
+        for m in re.finditer(r"([A-Za-z0-9_./-]+\.(?:py|rs|tsx?|jsx?|mjs|go)):(\d+)", query):
+            tb_hits.append((m.group(1).replace("\\", "/"), int(m.group(2))))
+        py_mentions = set(re.findall(r"[A-Za-z0-9_./-]+\.(?:py|rs|tsx?|jsx?|mjs|go)\b", query))
+        qual_mentions = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*(?:\.|::)[A-Za-z_][A-Za-z0-9_]*", query))
 
         k1, b = 1.5, 0.75
         scored: list[tuple[float, ASTCodeNode]] = []
