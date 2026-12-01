@@ -89,6 +89,8 @@ class VerifiedKVGateway:
         """Budget- and yield-gated Pass-2 full-text escalation policy."""
         if pass1_applied and online_passed:
             return False, "pass1_verified"
+        if max_escalation_rate <= 0.0:
+            return False, "escalation_disabled"
         if not need_more_context and pass1_applied:
             return False, "keep_shard_patch"
         if full_chars < int(max(1, shard_chars) * min_gain_ratio):

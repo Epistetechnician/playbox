@@ -83,9 +83,9 @@ def _call_hermes(prompt: str, timeout: int = 240) -> Tuple[str, dict, float]:
         wall = time.perf_counter() - t0
         usage_raw = json.loads(usage_path.read_text()) if usage_path.exists() and usage_path.stat().st_size > 0 else {}
         usage = {
-            "input_tokens": int(usage_raw.get("input_tokens", 0)),
-            "output_tokens": int(usage_raw.get("output_tokens", 0)),
-            "usd": float(usage_raw.get("estimated_cost_usd", 0.0)),
+            "input_tokens": int(usage_raw.get("input_tokens") or 0),
+            "output_tokens": int(usage_raw.get("output_tokens") or 0),
+            "usd": float(usage_raw.get("estimated_cost_usd") or 0.0),
         }
         return stdout, usage, wall
     finally:
