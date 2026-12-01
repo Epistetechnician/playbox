@@ -1,0 +1,111 @@
+{
+  "schema": "playbox.l4_pkv1_32b_qa_colab.v1",
+  "gpu": "NVIDIA L4",
+  "quantized_4bit_nf4": true,
+  "total_vram_gib": 22.03,
+  "peak_vram_gib": 20.61,
+  "sender_model": "Qwen/Qwen2.5-0.5B-Instruct",
+  "receiver_model": "Qwen/Qwen2.5-32B-Instruct",
+  "hub_fit": {
+    "n_depth_bands": 8,
+    "k_per_band": 256,
+    "ridge_r2": {
+      "qwen25_05b": 0.9943,
+      "qwen25_32b": 0.7943
+    },
+    "biorth_skipped_nonfinite": 0,
+    "qa_loss_start": 3.4558,
+    "qa_loss_end": 2.1177,
+    "fit_wall_sec": 327.45
+  },
+  "zero_leakage_32b_qa": {
+    "n_eval": 20,
+    "avg_ctx_tokens": 857,
+    "wire_compression_vs_raw_32b_bf16_x": 128.47,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.0,
+        "contains": 0.0,
+        "token_f1": 0.0
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.35,
+        "contains": 0.55,
+        "token_f1": 0.4071
+      },
+      "pkv1_05b_qa_distilled": {
+        "exact_match": 0.05,
+        "contains": 0.15,
+        "token_f1": 0.081
+      },
+      "text_brief_05b_sidecar": {
+        "exact_match": 0.05,
+        "contains": 0.15,
+        "token_f1": 0.0843
+      }
+    }
+  },
+  "swarm_broadcast_20_workers_2048tok": {
+    "full_text_reprefill": {
+      "wall_sec": 65.593,
+      "speedup_vs_text_x": 1.0,
+      "est_usd_per_1k": 12.7542,
+      "f1_per_usd": 0.0319,
+      "contains_per_usd": 0.0431
+    },
+    "pkv1_05b_qa_distilled": {
+      "wall_sec": 19.9364,
+      "speedup_vs_text_x": 3.29,
+      "est_usd_per_1k": 3.8765,
+      "f1_per_usd": 0.0209,
+      "contains_per_usd": 0.0387
+    },
+    "text_brief_05b_sidecar": {
+      "wall_sec": 19.3441,
+      "speedup_vs_text_x": 3.39,
+      "est_usd_per_1k": 3.7614,
+      "f1_per_usd": 0.0224,
+      "contains_per_usd": 0.0399
+    }
+  },
+  "samples": [
+    {
+      "depth": 0.04,
+      "question": "Who is the owner of module sable-gate-10?",
+      "gold": "noah-lind",
+      "no_context": "The owner of module sable-gate-10 is not explicitly stated in",
+      "full_text": "The owner of module sable-gate-10 is noah-lind",
+      "pkv1_qa_distilled": "The owner of module sable-gate-10 is noah-lind",
+      "text_brief_32b": "The owner of module sable-gate-10 is noah-lind"
+    },
+    {
+      "depth": 0.12,
+      "question": "What is the max_qps limit for module prism-mesh-56?",
+      "gold": "7940",
+      "no_context": "The max_qps limit for module prism-mesh-56 is 1",
+      "full_text": "The max_qps limit for module prism-mesh-56 is 7",
+      "pkv1_qa_distilled": "The maximum qps limit for the module prism is 1527.",
+      "text_brief_32b": "The max_qps limit for module prism-mesh-56 is 7"
+    },
+    {
+      "depth": 0.21,
+      "question": "What is the max_qps limit for module lumen-audit-92?",
+      "gold": "9744",
+      "no_context": "The max_qps limit for module lumen-audit-92 is",
+      "full_text": "The max_qps limit for module lumen-audit-92 is",
+      "pkv1_qa_distilled": "The max_qps limit for the module lumen-audit-67 is",
+      "text_brief_32b": "The max_qps limit for module lumen-audit-92 is"
+    },
+    {
+      "depth": 0.29,
+      "question": "What is the max_qps limit for module quasar-sched-73?",
+      "gold": "5083",
+      "no_context": "The max_qps limit for module quasar-sched-73 is",
+      "full_text": "The max_qps limit for module quasar-sched-73 is",
+      "pkv1_qa_distilled": "The max_qps limit for the module is 4723. The",
+      "text_brief_32b": "The max_qps limit for module quasar-sched-73 is"
+    }
+  ],
+  "total_wall_sec": 1239.17,
+  "receipt_sha256": "46e1845628cbaa76bbcc94cd9825c54693454a58cdd5a94758cd3c2b12f568d7"
+}

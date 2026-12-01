@@ -55,3 +55,23 @@ def test_kv_gateway_entity_routing_and_receipt_binding():
     assert summary["kv_gateway"]["routes_served"] == 1
     assert summary["kv_gateway"]["total_kv_slots_injected"] == 42
     assert summary["kv_gateway"]["shard_tensors_sha256"] == "a" * 64
+
+
+def test_kv_gateway_transport_selection_and_intelligence_per_usd():
+    assert VerifiedKVGateway.select_transport(supports_kv_injection=True) == "pkv1"
+    assert VerifiedKVGateway.select_transport(supports_kv_injection=False, query_known=True) == "text_brief_sidecar"
+    assert VerifiedKVGateway.select_transport(supports_kv_injection=False, query_known=False) == "hikvp_text_brief"
+
+    gw = VerifiedKVGateway([], {"model_id": "Qwen/Qwen2.5-32B-Instruct", "tensors_sha256": "b" * 64, "pq_verified": True})
+    gw.record_outcome(cost_usd=0.002, f1=0.5, contains=1.0, solved=True, transport="pkv1")
+    gw.record_outcome(cost_usd=0.003, f1=0.4, contains=0.5, solved=False, transport="text_brief_sidecar")
+
+    summary = gw.receipt_summary()
+    ipu = summary["intelligence_per_usd"]
+    assert ipu["outcomes_recorded"] == 2
+    assert ipu["solves"] == 1
+    assert ipu["total_cost_usd"] == 0.005
+    assert ipu["solves_per_usd"] == 200.0
+    assert ipu["mean_f1"] == 0.45
+    assert ipu["f1_per_usd"] == 90.0
+    assert ipu["transport_counts"] == {"pkv1": 1, "text_brief_sidecar": 1}

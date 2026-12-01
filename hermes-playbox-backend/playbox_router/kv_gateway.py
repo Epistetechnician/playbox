@@ -57,6 +57,37 @@ class VerifiedKVGateway:
         }
         self._route_count = 0
         self._slots_injected_total = 0
+        self._outcomes_recorded = 0
+        self._solves_total = 0
+        self._f1_sum = 0.0
+        self._contains_sum = 0.0
+        self._cost_usd_total = 0.0
+        self._transport_counts: dict[str, int] = {}
+
+    @staticmethod
+    def select_transport(*, supports_kv_injection: bool, query_known: bool = False) -> str:
+        """Route open-weights workers to PKV1 KV injection and closed APIs to text-brief sidecars."""
+        if supports_kv_injection:
+            return "pkv1"
+        return "text_brief_sidecar" if query_known else "hikvp_text_brief"
+
+    def record_outcome(
+        self,
+        *,
+        cost_usd: float,
+        f1: float = 0.0,
+        contains: float = 0.0,
+        solved: bool = False,
+        transport: str = "pkv1",
+    ) -> None:
+        """Record task outcome and cost for intelligence-per-USD receipt metering."""
+        self._outcomes_recorded += 1
+        self._cost_usd_total += max(0.0, float(cost_usd))
+        self._f1_sum += float(f1)
+        self._contains_sum += float(contains)
+        if solved:
+            self._solves_total += 1
+        self._transport_counts[transport] = self._transport_counts.get(transport, 0) + 1
 
     @classmethod
     def from_signed_shard(
@@ -127,7 +158,7 @@ class VerifiedKVGateway:
         return selected, decision
 
     def receipt_summary(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "schema": "playbox.kv_gateway_summary.v1",
             "model_id": self.shard_meta.get("model_id", ""),
             "shard_tensors_sha256": self.shard_meta.get("tensors_sha256", ""),
@@ -136,3 +167,20 @@ class VerifiedKVGateway:
             "routes_served": self._route_count,
             "total_kv_slots_injected": self._slots_injected_total,
         }
+        if self._outcomes_recorded > 0:
+            n = self._outcomes_recorded
+            denom = max(1e-9, self._cost_usd_total)
+            mean_f1 = self._f1_sum / n
+            mean_contains = self._contains_sum / n
+            out["intelligence_per_usd"] = {
+                "outcomes_recorded": n,
+                "solves": self._solves_total,
+                "total_cost_usd": round(self._cost_usd_total, 6),
+                "mean_f1": round(mean_f1, 4),
+                "mean_contains": round(mean_contains, 4),
+                "solves_per_usd": round(self._solves_total / denom, 4),
+                "f1_per_usd": round(mean_f1 / denom, 4),
+                "contains_per_usd": round(mean_contains / denom, 4),
+                "transport_counts": dict(self._transport_counts),
+            }
+        return out

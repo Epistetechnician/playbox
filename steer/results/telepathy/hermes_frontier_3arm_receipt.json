@@ -1,0 +1,117 @@
+{
+  "schema": "playbox.hermes_frontier_3arm_eval.v1",
+  "model": "claude-sonnet-5",
+  "provider": "anthropic_via_hermes_cli",
+  "n_eval": 20,
+  "avg_manifest_chars": 20663,
+  "arms": {
+    "frontier_full_context": {
+      "transport": "raw_text",
+      "exact_match": 1.0,
+      "contains": 1.0,
+      "token_f1": 1.0,
+      "avg_input_tokens": 12730.0,
+      "avg_wall_sec": 2.829,
+      "total_usd": 0.572037,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 20,
+        "solves": 20,
+        "total_cost_usd": 0.572037,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 34.9628,
+        "f1_per_usd": 1.7481,
+        "contains_per_usd": 1.7481,
+        "transport_counts": {
+          "raw_text": 20
+        }
+      },
+      "cost_reduction_vs_full_x": 1.0,
+      "solves_per_usd_gain_x": 1.0
+    },
+    "frontier_hikvp_brief": {
+      "transport": "hikvp_text_brief",
+      "exact_match": 1.0,
+      "contains": 1.0,
+      "token_f1": 1.0,
+      "avg_input_tokens": 2193.2,
+      "avg_wall_sec": 2.649,
+      "total_usd": 0.025303,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 20,
+        "solves": 20,
+        "total_cost_usd": 0.025303,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 790.4045,
+        "f1_per_usd": 39.5202,
+        "contains_per_usd": 39.5202,
+        "transport_counts": {
+          "hikvp_text_brief": 20
+        }
+      },
+      "cost_reduction_vs_full_x": 22.61,
+      "solves_per_usd_gain_x": 22.61
+    },
+    "frontier_atlas_sidecar": {
+      "transport": "text_brief_sidecar",
+      "exact_match": 1.0,
+      "contains": 1.0,
+      "token_f1": 1.0,
+      "avg_input_tokens": 2109.4,
+      "avg_wall_sec": 2.605,
+      "total_usd": 0.021118,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 20,
+        "solves": 20,
+        "total_cost_usd": 0.021118,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 947.037,
+        "f1_per_usd": 47.3518,
+        "contains_per_usd": 47.3518,
+        "transport_counts": {
+          "text_brief_sidecar": 20
+        }
+      },
+      "cost_reduction_vs_full_x": 27.09,
+      "solves_per_usd_gain_x": 27.09
+    }
+  },
+  "sample_outputs": [
+    {
+      "q": "What is the sla_code for service VortexForge-310?",
+      "gold": "SLA-U869",
+      "two_hop": false,
+      "frontier_full_context": "SLA-U869",
+      "frontier_hikvp_brief": "SLA-U869",
+      "frontier_atlas_sidecar": "SLA-U869"
+    },
+    {
+      "q": "What port does service VortexBridge-774 run on?",
+      "gold": "7857",
+      "two_hop": false,
+      "frontier_full_context": "7857",
+      "frontier_hikvp_brief": "7857",
+      "frontier_atlas_sidecar": "7857"
+    },
+    {
+      "q": "Who is the owner of the service that CinderMesh-952 depends_on?",
+      "gold": "eng-bravo-22",
+      "two_hop": true,
+      "frontier_full_context": "eng-bravo-22",
+      "frontier_hikvp_brief": "eng-bravo-22",
+      "frontier_atlas_sidecar": "eng-bravo-22"
+    },
+    {
+      "q": "What is the sla_code for service AegisIndex-506?",
+      "gold": "SLA-Y826",
+      "two_hop": false,
+      "frontier_full_context": "SLA-Y826",
+      "frontier_hikvp_brief": "SLA-Y826",
+      "frontier_atlas_sidecar": "SLA-Y826"
+    }
+  ],
+  "total_wall_sec": 41.49,
+  "receipt_sha256": "e0034b0978c9ebec10481808bb7fb45d5680f6f06c9cbe8d2ef7e83db3fb4d15"
+}
