@@ -75,3 +75,31 @@ def test_kv_gateway_transport_selection_and_intelligence_per_usd():
     assert ipu["mean_f1"] == 0.45
     assert ipu["f1_per_usd"] == 90.0
     assert ipu["transport_counts"] == {"pkv1": 1, "text_brief_sidecar": 1}
+
+
+def test_atlas_code_shard_and_plugin_registration(tmp_path, monkeypatch):
+    from playbox_atlas.code_shard import AtlasCodeShard
+    from playbox_atlas import plugin
+
+    sample = tmp_path / "demo.py"
+    sample.write_text("MAGIC_VAL = 42\n\ndef helper(x):\n    return x + 1\n\ndef compute(y):\n    return helper(y)\n")
+    shard = AtlasCodeShard.from_repo(tmp_path)
+    res = shard.retrieve("compute", max_nodes=1, expand_hops=True)
+    assert res["ok"] is True
+    assert len(res["shard_sha256"]) == 64
+    assert any("compute" in s for s in res["symbols"])
+    assert any("helper" in s for s in res["symbols"])
+
+    monkeypatch.setenv("PLAYBOX_ATLAS_REPO", str(tmp_path))
+    plugin._CACHED_CODE_SHARD = None
+    registered = {}
+
+    class _Ctx:
+        def register_tool(self, *, name, **kwargs):
+            registered[name] = kwargs
+
+    plugin.register(_Ctx())
+    assert "atlas_code_shard" in registered
+    out = plugin.query_code_shard("MAGIC_VAL", max_nodes=1)
+    assert out["ok"] is True
+    assert "MAGIC_VAL = 42" in out["brief"]

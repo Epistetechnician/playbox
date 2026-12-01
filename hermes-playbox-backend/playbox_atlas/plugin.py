@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 
+from .code_shard import AtlasCodeShard
 from .hikvp import HiKVPIndex, format_brief
 from .kg2kv import build_repo_triples, load_room_memory_jsonl
 
 _CACHED_INDEX: tuple[str, HiKVPIndex] | None = None
 _CACHED_PARAMETRIC: tuple[str, object, list, dict] | None = None
+_CACHED_CODE_SHARD: tuple[str, AtlasCodeShard] | None = None
 
 
 def _load_index() -> HiKVPIndex | None:
@@ -91,6 +93,21 @@ def query_parametric_atlas(query: str, top_clusters: int = 2) -> dict:
     }
 
 
+def query_code_shard(query: str, max_nodes: int = 3, expand_hops: bool = False) -> dict:
+    """Return a SHA-bound AST symbol/call shard over PLAYBOX_ATLAS_REPO (or cwd) to cut frontier prompt tokens ~20x."""
+    global _CACHED_CODE_SHARD
+    repo_path = os.environ.get("PLAYBOX_ATLAS_REPO", "").strip() or os.getcwd()
+    if not Path(repo_path).is_dir():
+        return {"ok": False, "error": f"repo dir not found: {repo_path}"}
+    if _CACHED_CODE_SHARD is None or _CACHED_CODE_SHARD[0] != repo_path:
+        _CACHED_CODE_SHARD = (repo_path, AtlasCodeShard.from_repo(repo_path))
+    return _CACHED_CODE_SHARD[1].retrieve(
+        query,
+        max_nodes=max(1, min(int(max_nodes), 8)),
+        expand_hops=bool(expand_hops),
+    )
+
+
 def register(ctx):
     if not hasattr(ctx, "register_tool"):
         return
@@ -119,6 +136,40 @@ def register(ctx):
         schema=schema,
         handler=_handler,
         description=schema["description"],
+    )
+
+    cs_schema = {
+        "name": "atlas_code_shard",
+        "description": (
+            "SHA-bound Python AST symbol/call-graph shard lookup over the repository. "
+            "Use instead of loading full multi-file source bundles to cut frontier input tokens ~18x-29x."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Function, class, constant, or bug description"},
+                "max_nodes": {"type": "integer", "description": "Top AST nodes to include (1-8, default 3)"},
+                "expand_hops": {"type": "boolean", "description": "Include 1-hop AST callees (default false)"},
+            },
+            "required": ["query"],
+        },
+    }
+
+    def _cs_handler(args: dict, **_) -> str:
+        return json.dumps(
+            query_code_shard(
+                args.get("query", ""),
+                max_nodes=args.get("max_nodes", 3),
+                expand_hops=args.get("expand_hops", False),
+            )
+        )
+
+    ctx.register_tool(
+        name="atlas_code_shard",
+        toolset="file",
+        schema=cs_schema,
+        handler=_cs_handler,
+        description=cs_schema["description"],
     )
 
     if os.environ.get("PLAYBOX_ATLAS_SHARD", "").strip():
