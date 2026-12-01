@@ -103,3 +103,25 @@ def test_atlas_code_shard_and_plugin_registration(tmp_path, monkeypatch):
     out = plugin.query_code_shard("MAGIC_VAL", max_nodes=1)
     assert out["ok"] is True
     assert "MAGIC_VAL = 42" in out["brief"]
+
+
+def test_atlas_code_shard_bm25_traceback_and_long_method(tmp_path):
+    from playbox_atlas.code_shard import AtlasCodeShard
+
+    body_lines = "\n".join(f"        x += {i}" for i in range(110))
+    mod = tmp_path / "executor.py"
+    mod.write_text(
+        "class MigrationExecutor:\n"
+        "    def apply_migration(self, state):\n"
+        "        x = 0\n"
+        f"{body_lines}\n"
+        "        return x + 999\n\n"
+        "    def unrelated(self):\n"
+        "        return 1\n"
+    )
+    shard = AtlasCodeShard.from_repo(tmp_path)
+    q = 'File "executor.py", line 112, in apply_migration\nAssertionError in MigrationExecutor.apply_migration'
+    res = shard.retrieve(q, max_nodes=1)
+    assert res["ok"] is True
+    assert res["symbols"][0] == "executor.py::MigrationExecutor.apply_migration"
+    assert "return x + 999" in res["brief"]

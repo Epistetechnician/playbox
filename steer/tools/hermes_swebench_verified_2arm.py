@@ -35,7 +35,7 @@ warnings.filterwarnings("ignore", category=SyntaxWarning)
 
 REPO_ROOT = Path("/Users/shaanp/Documents/GitHub/playbox")
 SLICE_DIR = REPO_ROOT / "tmp-tdx-swe-slice"
-OUT_PATH = REPO_ROOT / "steer/results/telepathy/hermes_swebench_verified_2arm_receipt.json"
+OUT_PATH = REPO_ROOT / "steer/results/telepathy/hermes_swebench_verified_2arm_v2_receipt.json"
 
 sys.path.insert(0, str(REPO_ROOT / "hermes-playbox-backend"))
 sys.path.insert(0, str(REPO_ROOT / "tools/bench/hermes-parity/swe"))
@@ -291,10 +291,10 @@ def main() -> None:
                 used_chars += len(chunk)
             full_context = "\n".join(full_chunks)
 
-            # Build AtlasCodeShard over top-12 candidate files (fast AST index)
-            top12 = _rank_files_for_problem(py_files, problem, top_k=12)
-            shard = AtlasCodeShard.from_files([tmp_repo / rel for rel, _ in top12], root=tmp_repo)
-            shard_res = shard.retrieve(problem, max_nodes=5, expand_hops=True)
+            # Build AtlasCodeShard over top-15 candidate files (BM25 + traceback/path + 220-line methods)
+            top15 = _rank_files_for_problem(py_files, problem, top_k=15)
+            shard = AtlasCodeShard.from_files([tmp_repo / rel for rel, _ in top15], root=tmp_repo)
+            shard_res = shard.retrieve(problem, max_nodes=7, expand_hops=True)
             shard_context = shard_res["brief"]
             shard_sha = shard_res["shard_sha256"]
 
@@ -374,12 +374,16 @@ def main() -> None:
     pb_solves = sum(1 for r in per_instance if r["playbox_atlas_escalate"]["resolved"])
     base_usd = sum(r["text_only_baseline"]["cost_usd"] for r in per_instance)
     pb_usd = sum(r["playbox_atlas_escalate"]["cost_usd"] for r in per_instance)
+    base_list_usd = sum(r["text_only_baseline"]["input_tokens"] * PRICE_IN + r["text_only_baseline"]["output_tokens"] * PRICE_OUT for r in per_instance)
+    pb_list_usd = sum(r["playbox_atlas_escalate"]["input_tokens"] * PRICE_IN + r["playbox_atlas_escalate"]["output_tokens"] * PRICE_OUT for r in per_instance)
     base_spu = base_solves / base_usd if base_usd > 0 else 0.0
     pb_spu = pb_solves / pb_usd if pb_usd > 0 else 0.0
+    base_list_spu = base_solves / base_list_usd if base_list_usd > 0 else 0.0
+    pb_list_spu = pb_solves / pb_list_usd if pb_list_usd > 0 else 0.0
     esc_count = sum(1 for r in per_instance if r["playbox_atlas_escalate"]["escalated"])
 
     receipt = {
-        "schema": "playbox.hermes_swebench_verified_2arm.v1",
+        "schema": "playbox.hermes_swebench_verified_2arm.v2",
         "model": MODEL,
         "provider": "anthropic_via_hermes_cli",
         "grader": "official_swebench_docker_sealed_holdout",
@@ -392,7 +396,9 @@ def main() -> None:
                 "solve_rate": round(base_solves / max(1, n), 4),
                 "avg_input_tokens": round(sum(r["text_only_baseline"]["input_tokens"] for r in per_instance) / max(1, n), 1),
                 "total_usd": round(base_usd, 6),
+                "uncached_list_usd": round(base_list_usd, 6),
                 "solves_per_usd": round(base_spu, 4),
+                "list_solves_per_usd": round(base_list_spu, 4),
                 "gateway_summary": gw_base.receipt_summary()["intelligence_per_usd"],
             },
             "playbox_atlas_escalate": {
@@ -403,9 +409,13 @@ def main() -> None:
                 "escalations": esc_count,
                 "escalation_rate": round(esc_count / max(1, n), 4),
                 "total_usd": round(pb_usd, 6),
+                "uncached_list_usd": round(pb_list_usd, 6),
                 "solves_per_usd": round(pb_spu, 4),
+                "list_solves_per_usd": round(pb_list_spu, 4),
                 "cost_reduction_vs_baseline_x": round(base_usd / pb_usd, 2) if pb_usd > 0 else 0.0,
+                "list_cost_reduction_vs_baseline_x": round(base_list_usd / pb_list_usd, 2) if pb_list_usd > 0 else 0.0,
                 "solves_per_usd_gain_x": round(pb_spu / base_spu, 2) if base_spu > 0 else 0.0,
+                "list_solves_per_usd_gain_x": round(pb_list_spu / base_list_spu, 2) if base_list_spu > 0 else 0.0,
                 "gateway_summary": gw_pb.receipt_summary()["intelligence_per_usd"],
             },
         },
