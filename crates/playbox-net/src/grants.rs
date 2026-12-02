@@ -12,7 +12,7 @@
 use anyhow::{anyhow, Context, Result};
 use biscuit_auth::{
     builder::{Algorithm, AuthorizerBuilder, BlockBuilder, Term},
-    Biscuit, KeyPair, PublicKey, UnverifiedBiscuit,
+    Biscuit, PrivateKey, PublicKey, UnverifiedBiscuit,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -212,7 +212,7 @@ pub struct Needs {
 
 pub struct Authority {
     /// The signing half. `None` on a replica, which can verify tokens but never issue them.
-    root: Option<KeyPair>,
+    root: Option<PrivateKey>,
     public: PublicKey,
     /// Signs revocation notices. The same Ed25519 key as `root` (a test checks that they match).
     notice_key: Option<ed25519_dalek::SigningKey>,
@@ -235,7 +235,7 @@ impl Authority {
     ///
     /// Returns an error if the operation fails; the error carries the cause.
     pub fn from_seed(room: &str, seed: &[u8; 32]) -> Result<Self> {
-        let root = KeyPair::from_bytes(seed, Algorithm::Ed25519.into())
+        let root = PrivateKey::from_bytes(seed, Algorithm::Ed25519)
             .map_err(|e| anyhow!("bad root key: {e}"))?;
         let public = root.public();
         Ok(Self {
@@ -268,7 +268,7 @@ impl Authority {
         self.root.is_some()
     }
 
-    fn root(&self) -> Result<&KeyPair> {
+    fn root(&self) -> Result<&PrivateKey> {
         self.root.as_ref().ok_or_else(|| {
             anyhow!("this host only verifies tokens: it cannot issue invites or grants")
         })

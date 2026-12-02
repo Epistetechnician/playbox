@@ -96,7 +96,8 @@ def _estimate_spectral_norm(
     """Power-iteration spectral norm estimator returning (sigma_hat, updated_v)."""
     m, n = R.shape
     if v_init is None or v_init.shape[0] != n:
-        v = torch.randn(n, device=R.device, dtype=R.dtype)
+        g = torch.Generator(device=R.device).manual_seed(0)
+        v = torch.randn(n, device=R.device, dtype=R.dtype, generator=g)
     else:
         v = v_init.to(device=R.device, dtype=R.dtype)
     v = v / v.norm().clamp_min(eps)
@@ -175,13 +176,15 @@ def biorth_nullspace_step(
     r = min(rank, m)
 
     if U_prev is None or U_prev.shape != (m, r):
-        Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+        g = torch.Generator(device=Y.device).manual_seed(0)
+        Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype, generator=g)
         U = _fast_thin_qr(Y @ Omega, eps=eps)
     else:
         Z = Y.T @ U_prev.to(device=Y.device, dtype=Y.dtype)
         YZ = Y @ Z
         if YZ.norm() <= eps:
-            Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+            g = torch.Generator(device=Y.device).manual_seed(0)
+            Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype, generator=g)
             U = _fast_thin_qr(Y @ Omega, eps=eps)
         else:
             U = _fast_thin_qr(YZ, eps=eps)
@@ -219,7 +222,8 @@ def echelon_1s_underestimated_step(
     Y = (M.T if transposed else M).float()
     m, n = Y.shape
     r = min(rank, m)
-    Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype)
+    g = torch.Generator(device=Y.device).manual_seed(0)
+    Omega = torch.randn(n, r, device=Y.device, dtype=Y.dtype, generator=g)
     U = _fast_thin_qr(Y @ Omega, eps=eps)
     H = U.T @ Y
     R = Y - U @ H
@@ -816,9 +820,10 @@ class UniversalKVHub(nn.Module):
         mids = list(anchor_kv_caches.keys())
         n_total = next(iter(anchor_kv_caches.values()))[0].shape[0]
         dev = next(iter(self.decoders.values())).W0.device
+        perm_gen = torch.Generator().manual_seed(0)
         for step_idx in range(steps):
             if batch_size is not None and batch_size < n_total:
-                perm = torch.randperm(n_total)
+                perm = torch.randperm(n_total, generator=perm_gen)
                 batches = [perm[i : i + batch_size] for i in range(0, n_total, batch_size)]
             else:
                 batches = [None]
@@ -877,11 +882,12 @@ class UniversalKVHub(nn.Module):
         opt = BiOrthNullSpaceOptimizer(params, lr=lr, rank=rank, weight_decay=0.0)
         losses: list[float] = []
         bs = min(batch_size, n_total)
+        batch_gen = torch.Generator().manual_seed(0)
         for step_idx in range(steps):
             opt.zero_grad()
             step_loss = 0.0
             for acc_i in range(grad_accum):
-                idx = torch.randint(0, n_total, (bs,))
+                idx = torch.randint(0, n_total, (bs,), generator=batch_gen)
                 z_src = sender_latents[(step_idx + acc_i) % len(sender_latents)][idx].to(dev)
                 rk_b = rk_all[idx].to(dev)
                 rv_b = rv_all[idx].to(dev)

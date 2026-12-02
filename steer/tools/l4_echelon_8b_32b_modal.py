@@ -176,7 +176,8 @@ def run_8b_32b_echelon(
     g05.k.clear()
     g05.v.clear()
 
-    ctx_4k_ids = torch.randint(10, 8000, (1, 4096), dtype=torch.long, device=device)
+    ctx_gen = torch.Generator(device=device).manual_seed(0)
+    ctx_4k_ids = torch.randint(10, 8000, (1, 4096), dtype=torch.long, device=device, generator=ctx_gen)
     ctx_4k_att = torch.ones_like(ctx_4k_ids)
     # Warmup
     with torch.no_grad():
