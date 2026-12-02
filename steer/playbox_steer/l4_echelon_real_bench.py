@@ -379,7 +379,8 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
 
     # Measure short-context (128 tok) vs long-context (2048 tok) 20-worker prefill on Qwen3-1.7B first, then free memory and load Qwen3-4B
     n_workers = 20
-    ctx_128_ids = torch.randint(10, 8000, (1, 128), dtype=torch.long, device=device)
+    ctx_gen = torch.Generator(device=device).manual_seed(0)
+    ctx_128_ids = torch.randint(10, 8000, (1, 128), dtype=torch.long, device=device, generator=ctx_gen)
     ctx_128_att = torch.ones_like(ctx_128_ids)
     if device == "mps":
         torch.mps.synchronize()
@@ -407,7 +408,7 @@ def run_benchmark(out_path: Path, n_train: int = 80, n_eval: int = 20, n_grid: i
     swarm_sidecar_kv_s = time.perf_counter() - t_kv0
 
     # Long-context (2048 tokens) sidecar packet once before freeing smaller models
-    ctx_2k_ids = torch.randint(10, 8000, (1, 2048), dtype=torch.long, device=device)
+    ctx_2k_ids = torch.randint(10, 8000, (1, 2048), dtype=torch.long, device=device, generator=ctx_gen)
     ctx_2k_att = torch.ones_like(ctx_2k_ids)
     if device == "mps":
         torch.mps.synchronize()

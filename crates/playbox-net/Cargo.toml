@@ -16,7 +16,7 @@ base64 = "0.23"
 playbox-git = { path = "../playbox-git" }
 playbox-runner = { path = "../playbox-runner" }
 playbox-core = { path = "../playbox-core" }
-biscuit-auth = "6.0.0"
+biscuit-auth = "7.0.0-alpha.4"
 libc = "0.2"
 url = "2"
 sha1 = "0.11"
