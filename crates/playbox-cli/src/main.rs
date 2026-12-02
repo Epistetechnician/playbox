@@ -249,6 +249,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }
         Cmd::Record { kind, log, key } => trust::record(kind, log, key),
         Cmd::Memory(m) => session::memory(m).await,
+        Cmd::Lease(l) => session::lease(l).await,
         Cmd::MemoryReview {
             id,
             accept,

@@ -2,7 +2,9 @@
 //! another member reads and verifies it. Forged, re-signed, oversized and cross-signer messages are refused.
 
 use ed25519_dalek::SigningKey;
-use playbox_net::latent::{commit_of, pack, pack_with, parse, verify_receipt, LatentPolicy};
+use playbox_net::latent::{
+    commit_of, pack, pack_pkv1_with, pack_with, parse, verify_receipt, LatentPolicy, MAGIC_PKV1,
+};
 use playbox_net::{join_link, new_secret_key, Client, Host, HostConfig, Transport};
 use std::time::Duration;
 
@@ -647,4 +649,63 @@ async fn a_reader_refuses_a_spoofed_sender_or_an_unverified_reveal_from_the_host
 
     client.close().await;
     router.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn pkv1_sidecar_kv_broadcast_and_challenge_over_room() {
+    let (host, (planner, k_planner), (worker, k_worker)) = start().await;
+    let n_tokens = 16usize;
+    let k_hub = 256usize;
+    // 16 little-endian positive finite f16 scales (0x3400 = 0.25 in IEEE 754 binary16)
+    let scales_f16: Vec<u8> = (0..n_tokens).flat_map(|_| [0x00u8, 0x34u8]).collect();
+    let body: Vec<u8> = (0..n_tokens * k_hub)
+        .map(|i| ((i * 7 + 3) % 251) as u8)
+        .collect();
+    let sents: Vec<String> = SENTENCES.iter().map(|s| (*s).to_string()).collect();
+    let commit = commit_of(SALT, &sents);
+    let pkt = pack_pkv1_with(
+        &k_planner,
+        HUB,
+        "qwen25-05b-sidecar",
+        n_tokens,
+        k_hub,
+        &scales_f16,
+        &body,
+        Some(&commit),
+    );
+    assert_eq!(&pkt[..4], MAGIC_PKV1);
+
+    // Cross-signer and non-positive f16 scales are rejected.
+    assert!(worker.latent_send(&pkt).await.is_err());
+    let mut bad_scales = scales_f16.clone();
+    bad_scales[1] = 0xb4; // negative f16 scale
+    let bad_pkt = pack_pkv1_with(
+        &k_worker,
+        HUB,
+        "qwen25-05b-sidecar",
+        n_tokens,
+        k_hub,
+        &bad_scales,
+        &body,
+        None,
+    );
+    assert!(parse(&bad_pkt).is_err());
+
+    // Planner deposits PKV1 once; worker pulls verified multi-token KV envelope and anchor reveal.
+    let seq = planner.latent_send(&pkt).await.unwrap();
+    assert_eq!(seq, 1);
+    planner
+        .latent_reveal(seq, &reveal_json(SALT, &SENTENCES))
+        .await
+        .unwrap();
+
+    let (got, next) = worker.latent_pull(HUB, 0).await.unwrap();
+    assert_eq!((got.len(), next), (1, 1));
+    assert!(got[0].envelope.is_pkv1());
+    assert_eq!(got[0].envelope.n_tokens, n_tokens);
+    assert_eq!(got[0].envelope.k, k_hub);
+    assert_eq!(got[0].envelope.scales_f16, scales_f16);
+    assert_eq!(got[0].envelope.body, body);
+    assert!(got[0].reveal.is_some());
+    host.shutdown().await.unwrap();
 }

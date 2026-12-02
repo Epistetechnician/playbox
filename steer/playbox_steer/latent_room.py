@@ -125,6 +125,40 @@ class Member:
         return [{**i, "envelope": base64.b64decode(i["envelope"]),
                  "reveal": base64.b64decode(i["reveal"]) if i.get("reveal") else None} for i in r["items"]], r["next"]
 
+    def broadcast_pkv1(
+        self,
+        sidecar: object,
+        private_key: object,
+        sender_id: str,
+        planner_kv: tuple[torch.Tensor, torch.Tensor],
+        salt_hex: str = "00" * 16,
+        commit: str | None = None,
+    ) -> tuple[int, object, torch.Tensor]:
+        """Encode and sign a `PKV1` KV-hub broadcast packet and file it in the room mailbox."""
+        return sidecar.broadcast_to_room(
+            self,
+            private_key,
+            sender_id,
+            planner_kv,
+            salt_hex=salt_hex,
+            commit=commit,
+        )
+
+    def pull_pkv1_for_worker(
+        self,
+        sidecar: object,
+        worker_id: str,
+        since: int = 0,
+        trusted_signers: set[str] | None = None,
+    ) -> tuple[list[tuple[int, object, tuple[torch.Tensor, torch.Tensor]]], int]:
+        """Pull signed `PKV1` packets for `sidecar.hub.hub_id_hash` and decode into `worker_id` KV caches."""
+        return sidecar.pull_and_decode_from_room(
+            self,
+            worker_id,
+            since=since,
+            trusted_signers=trusted_signers,
+        )
+
     def feed(self, since: int = 0) -> tuple[list[str], int]:
         r = self._call({"feed": since})
         return r["lines"], r["next"]

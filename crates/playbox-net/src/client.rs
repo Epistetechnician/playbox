@@ -235,6 +235,23 @@ impl Client {
         )
     }
 
+    /// A signed operator card (`::pbx operator ...`) for this member, bound to the host room it is connected to.
+    pub fn signed_operator_card(
+        &self,
+        f: &crate::card::OperatorFields,
+        ttl_ms: u64,
+    ) -> Result<String, String> {
+        let sk = self.endpoint.secret_key().clone();
+        crate::card::build_operator(
+            &self.conn.remote_id().to_string(),
+            self.endpoint.id().as_bytes(),
+            f,
+            crate::chat::now_ms(),
+            ttl_ms,
+            |m| sk.sign(m).to_bytes(),
+        )
+    }
+
     /// Connect to `addr` and attach a previously persisted member `grant` without spending a new invite.
     ///
     /// # Errors
@@ -959,6 +976,119 @@ impl Client {
         let v = self.reply_json(&Op::PolicyGet, "policy").await?;
         if let Some(e) = v.get("error").and_then(Value::as_str) {
             bail!("policy refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// Claim a TTL work lease on `scope`, anchored to the current frontier.
+    pub async fn lease_claim(
+        &self,
+        scope: &str,
+        branch: Option<&str>,
+        frontier: Option<&str>,
+        ttl_secs: Option<u64>,
+        summary: Option<&str>,
+    ) -> Result<Value> {
+        let op = Op::LeaseClaim {
+            scope: scope.to_string(),
+            branch: branch.map(str::to_string),
+            frontier: frontier.map(str::to_string),
+            ttl_secs,
+            summary: summary.map(str::to_string),
+        };
+        let v = self.reply_json(&op, "lease_claim").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("lease claim refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// Renew an active work lease by scope, id, or branch.
+    pub async fn lease_renew(&self, target: &str, ttl_secs: Option<u64>) -> Result<Value> {
+        let op = Op::LeaseRenew {
+            target: target.to_string(),
+            ttl_secs,
+        };
+        let v = self.reply_json(&op, "lease_renew").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("lease renew refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// Release or complete an active work lease, optionally closing the search space.
+    pub async fn lease_release(
+        &self,
+        target: &str,
+        outcome: Option<&str>,
+        reason: Option<&str>,
+        close_verdict: Option<&str>,
+        evidence: Option<&str>,
+    ) -> Result<Value> {
+        let op = Op::LeaseRelease {
+            target: target.to_string(),
+            outcome: outcome.map(str::to_string),
+            reason: reason.map(str::to_string),
+            close_verdict: close_verdict.map(str::to_string),
+            evidence: evidence.map(str::to_string),
+        };
+        let v = self.reply_json(&op, "lease_release").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("lease release refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// List active leases, closed search spaces, and current frontier state.
+    pub async fn lease_list(&self, include_inactive: bool) -> Result<Value> {
+        let op = Op::LeaseList { include_inactive };
+        let v = self.reply_json(&op, "lease_list").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("lease list refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// Mark a search space closed (`proved`, `disproved`, `exhausted`, `dead_end`, `superseded`).
+    pub async fn space_close(
+        &self,
+        scope: &str,
+        verdict: &str,
+        evidence: &str,
+        frontier: Option<&str>,
+    ) -> Result<Value> {
+        let op = Op::SpaceClose {
+            scope: scope.to_string(),
+            verdict: verdict.to_string(),
+            evidence: evidence.to_string(),
+            frontier: frontier.map(str::to_string),
+        };
+        let v = self.reply_json(&op, "space_close").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("space close refused: {e}");
+        }
+        Ok(v)
+    }
+
+    /// Advance the room's frontier and invalidate all active leases anchored to older frontiers.
+    pub async fn advance_frontier(
+        &self,
+        frontier: &str,
+        winning_branch: Option<&str>,
+        winning_scope: Option<&str>,
+        close_scope: bool,
+        note: Option<&str>,
+    ) -> Result<Value> {
+        let op = Op::FrontierAdvance {
+            frontier: frontier.to_string(),
+            winning_branch: winning_branch.map(str::to_string),
+            winning_scope: winning_scope.map(str::to_string),
+            close_scope,
+            note: note.map(str::to_string),
+        };
+        let v = self.reply_json(&op, "frontier_advance").await?;
+        if let Some(e) = v.get("error").and_then(Value::as_str) {
+            bail!("frontier advance refused: {e}");
         }
         Ok(v)
     }

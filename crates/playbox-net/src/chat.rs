@@ -828,6 +828,43 @@ pub fn summarize(event: &str, d: &Value) -> String {
             parts.extend(s("model"));
         }
         "refused" => parts.extend(s("reason").map(|r| clip(&r, 60))),
+        "lease_claimed" => {
+            parts.extend(s("scope"));
+            if let Some(b) = s("branch") {
+                parts.push(format!("branch={b}"));
+            }
+            if let Some(f) = s("frontier") {
+                parts.push(format!("frontier={}", clip(&f, 16)));
+            }
+            if let Some(r) = s("reason") {
+                parts.push(r);
+            }
+        }
+        "lease_renewed" => {
+            parts.extend(s("scope"));
+            if let Some(r) = s("reason") {
+                parts.push(r);
+            }
+        }
+        "lease_released" => {
+            parts.extend(s("scope"));
+            parts.extend(s("status"));
+            if let Some(v) = s("closed_verdict") {
+                parts.push(format!("closed={v}"));
+            }
+        }
+        "space_closed" => {
+            parts.extend(s("scope"));
+            parts.extend(s("verdict"));
+        }
+        "frontier_advanced" => {
+            if let Some(f) = s("frontier") {
+                parts.push(format!("frontier={}", clip(&f, 16)));
+            }
+            if let Some(n) = field(d, "invalidated_count").and_then(Value::as_u64) {
+                parts.push(format!("invalidated={n}"));
+            }
+        }
         "command_receipt" => {
             if let Some(cmd) = s("command") {
                 parts.push(format!("/{cmd}"));
@@ -999,6 +1036,48 @@ pub fn event_meta(event: &str, d: &Value) -> Option<Value> {
             add_u64(&mut m, "open_cards");
             add_u64(&mut m, "verified_artifacts");
             add_u64(&mut m, "failed_checks");
+        }
+        "lease_claimed" => {
+            add_str(&mut m, "lease_id", 48);
+            add_str(&mut m, "scope", 128);
+            add_str(&mut m, "branch", 80);
+            add_str(&mut m, "frontier", 64);
+            add_u64(&mut m, "ttl_secs");
+            add_u64(&mut m, "expires_ms");
+            add_bool(&mut m, "renewed");
+            add_str(&mut m, "reason", 120);
+        }
+        "lease_renewed" => {
+            add_str(&mut m, "lease_id", 48);
+            add_str(&mut m, "scope", 128);
+            add_u64(&mut m, "ttl_secs");
+            add_u64(&mut m, "expires_ms");
+            add_str(&mut m, "reason", 120);
+        }
+        "lease_released" => {
+            add_str(&mut m, "lease_id", 48);
+            add_str(&mut m, "scope", 128);
+            add_str(&mut m, "status", 24);
+            add_str(&mut m, "closed_verdict", 24);
+        }
+        "space_closed" => {
+            add_str(&mut m, "scope", 128);
+            add_str(&mut m, "verdict", 24);
+            add_str(&mut m, "evidence", 160);
+            add_str(&mut m, "frontier", 64);
+            add_str_list(&mut m, "invalidated", 16, 128);
+            add_str_list(&mut m, "invalidated_owners", 16, 64);
+        }
+        "frontier_advanced" => {
+            add_str(&mut m, "frontier", 64);
+            add_u64(&mut m, "generation");
+            add_str(&mut m, "winning_branch", 80);
+            add_str(&mut m, "winning_scope", 128);
+            add_u64(&mut m, "completed_count");
+            add_u64(&mut m, "invalidated_count");
+            add_str_list(&mut m, "invalidated_scopes", 16, 128);
+            add_str_list(&mut m, "invalidated_branches", 16, 80);
+            add_str_list(&mut m, "invalidated_owners", 16, 64);
         }
         "policy_update" => {
             add_str(&mut m, "policy_digest", 64);

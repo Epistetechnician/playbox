@@ -118,7 +118,7 @@ def build(items, members, me=None, now_ms=0, room=None, endorsed=None, ans_check
     """feed items + member list -> the canvas model. `room` is the room's host id: signed identity cards are bound to it (hub/card.py)."""
     names, machines, roles, harnesses, models = {}, {}, {}, {}, {}
     launches = {}                                              # host-signed launch records by member key
-    idcards, pinned, claims, rejected = {}, {}, {}, set()     # verified cards by key, the first verified card per key, unsigned claims, (key, reason) already reported
+    idcards, opcards, pinned, claims, rejected = {}, {}, {}, {}, set()  # verified cards by key, operator cards by key, first verified card per key, unsigned claims, (key, reason) already reported
     arts, cards, series, log, comments = {}, {}, {}, [], []
     handoffs, tasks_list = {}, []
     msgs, per, buckets, typed = [], {}, {}, {"artifact": 0, "card": 0, "metric": 0, "agent": 0, "comment": 0, "handoff": 0}
@@ -241,6 +241,32 @@ def build(items, members, me=None, now_ms=0, room=None, endorsed=None, ans_check
             launches[lr["key"]] = {k: _s(lr.get(k), n) for k, n in (("harness", 30), ("model", 40), ("image", 100))} | {"started_ms": lr["started_ms"]}
             log.append({"ms": ms, "type": "identity", "who": lr["key"], "text": f"host recorded a launch: {launches[lr['key']]['harness']}", "seq": it.get("seq")})
             continue
+        if isinstance(text, str) and text.startswith(idcard.OPERATOR_PREFIX):
+            sender = room if frm == "host" else frm
+            try:
+                oc = idcard.verify_operator(text, sender, room, ms or now_ms)
+            except ValueError as e:
+                if (frm, str(e)) not in rejected:
+                    rejected.add((frm, str(e)))
+                    log.append({"ms": ms, "type": "identity", "who": frm, "text": f"operator card refused: {str(e)[:60]}", "seq": it.get("seq")})
+                continue
+            opcards[frm] = oc
+            log.append({"ms": ms, "type": "identity", "who": frm, "text": f"pinned operator card: {oc.get('handle', '')} ({len(oc.get('devices', []))} devices)", "seq": it.get("seq")})
+            continue
+        if isinstance(text, str) and text.startswith(idcard.RECEIPT_PREFIX):
+            oc = opcards.get(frm) or (next(iter(opcards.values())) if opcards else None)
+            if not oc:
+                log.append({"ms": ms, "type": "identity", "who": frm, "text": "execution receipt refused: no pinned operator card", "seq": it.get("seq")})
+                continue
+            try:
+                rc = idcard.verify_execution_receipt(oc, text)
+            except ValueError as e:
+                log.append({"ms": ms, "type": "identity", "who": frm, "text": f"execution receipt refused: {str(e)[:60]}", "seq": it.get("seq")})
+                continue
+            qlen = len(rc.get("quorum_approvals") or [])
+            mode_lbl = f"{qlen}-device quorum" if qlen >= 2 else (rc.get("approved_by") or {}).get("factor", "device")
+            log.append({"ms": ms, "type": "identity", "who": frm, "text": f"verified Abzu receipt #{rc.get('receipt_seq')}: {rc.get('action')} ({mode_lbl})", "seq": it.get("seq")})
+            continue
         p = parse(text)
         if not p:
             msgs.append({"seq": it.get("seq"), "from": frm, "ms": ms, "text": text[:1500]})
@@ -333,17 +359,19 @@ def build(items, members, me=None, now_ms=0, room=None, endorsed=None, ans_check
     for m in members or []:
         mid = m.get("id") or ""
         mem[mid] = {"id": mid, "present": bool(m.get("present")), "last_seen": m.get("last_seen_ms") or 0}
-    for mid in list(per) + list(idcards) + list(claims) + list(launches):
+    for mid in list(per) + list(idcards) + list(opcards) + list(claims) + list(launches):
         mem.setdefault(mid, {"id": mid, "present": False, "last_seen": 0})
     live = {k: c for k, c in idcards.items() if c["expires_ms"] > (now_ms or 0)}
+    live_ops = {k: c for k, c in opcards.items() if c["expires_ms"] > (now_ms or 0)}
     count = {}
     for c in live.values():
         count[c["name"]] = count.get(c["name"], 0) + 1
     for mid, m in mem.items():
         c = live.get(mid)
-        ident = "signed" if c else ("expired" if mid in idcards else "unidentified")
-        m.update({"name": (c or {}).get("name") or names.get(mid) or m.get("name") or ("host" if mid == "host" else ""), "name_verified": bool(c),
-                  "identity": ident, "card": c or idcards.get(mid), "claim": claims.get(mid), "dup_name": bool(c and count.get(c["name"], 0) > 1),
+        oc = live_ops.get(mid)
+        ident = "signed" if (c or oc) else ("expired" if (mid in idcards or mid in opcards) else "unidentified")
+        m.update({"name": (c or {}).get("name") or (oc or {}).get("handle") or names.get(mid) or m.get("name") or ("host" if mid == "host" else ""), "name_verified": bool(c or oc),
+                  "identity": ident, "card": c or idcards.get(mid), "operator_card": oc or opcards.get(mid), "claim": claims.get(mid), "dup_name": bool(c and count.get(c["name"], 0) > 1),
                   "machine": (c or {}).get("machine", ""), "role": (c or {}).get("role", ""), "harness": (c or {}).get("harness", ""), "model": (c or {}).get("model", ""),
                   "ans_status": ("" if not ans_checked or mid not in ans_checked else "registered" if c and c.get("ans") == ans_checked[mid].get("name") else "changed"),
                   "ans_proof": (ans_checked or {}).get(mid) if (ans_checked or {}).get(mid) and c and c.get("ans") == ans_checked[mid].get("name") else None,

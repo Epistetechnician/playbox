@@ -32,23 +32,31 @@ use std::{
 };
 
 pub const MAGIC: &[u8; 4] = b"PBL2";
+pub const MAGIC_PKV1: &[u8; 4] = b"PKV1";
 const MAX_HEADER: usize = 4096;
+/// Maximum number of tokens in a single `PKV1` KV-hub broadcast packet.
+pub const MAX_PKV1_TOKENS: usize = 16_384;
 /// Entries the mailbox keeps in all, and per signer.
 const KEEP_ALL: usize = 256;
 const KEEP_EACH: usize = 32;
 const PULL_MAX: usize = 32;
 
-/// A parsed, verified `PBL2` envelope.
+/// A parsed, verified `PBL2` or `PKV1` envelope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Envelope {
+    pub magic: [u8; 4],
     pub hub: String,
     pub src: String,
     pub k: usize,
+    /// Number of tokens in the payload (`1` for `PBL2`, `1..=MAX_PKV1_TOKENS` for `PKV1`).
+    pub n_tokens: usize,
     /// The int8 quantization scale as the big-endian bytes of an f32, hex (no float text to disagree on).
     pub scale_f32: String,
+    /// Raw little-endian `f16` per-token scales (`2 * n_tokens` bytes for `PKV1`; empty for `PBL2`).
+    pub scales_f16: Vec<u8>,
     pub signer: [u8; 32],
     pub body: Vec<u8>,
-    /// Optional commitment to the sentences the sender read (see [`commit_of`]), covered by the signature.
+    /// Optional commitment to the sentences or anchor KV the sender read (see [`commit_of`]), covered by the signature.
     pub commit: Option<String>,
 }
 
@@ -59,6 +67,11 @@ impl Envelope {
             *o = u8::from_str_radix(&self.scale_f32[2 * i..2 * i + 2], 16).unwrap_or(0);
         }
         f32::from_be_bytes(b)
+    }
+
+    #[must_use]
+    pub fn is_pkv1(&self) -> bool {
+        &self.magic == MAGIC_PKV1
     }
 }
 
@@ -78,11 +91,143 @@ fn signed_text(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn signed_pkv1_text(
+    hub: &str,
+    src: &str,
+    n_tokens: usize,
+    k: usize,
+    scales_hash: &str,
+    body_hash: &str,
+    signer: &str,
+    commit: Option<&str>,
+) -> String {
+    let base = format!(
+        "playbox.pkv1.v1\nhub {hub}\nsrc {src}\nn_tokens {n_tokens}\nk {k}\nscales {scales_hash}\nbody {body_hash}\nsigner {signer}\n"
+    );
+    match commit {
+        Some(c) => format!("{base}commit {c}\n"),
+        None => base,
+    }
+}
+
+fn f16_scales_positive_finite(scales_le: &[u8]) -> bool {
+    if scales_le.is_empty() || !scales_le.len().is_multiple_of(2) {
+        return false;
+    }
+    scales_le.chunks_exact(2).all(|c| {
+        let bits = u16::from_le_bytes([c[0], c[1]]);
+        let sign = bits & 0x8000;
+        let exp = bits & 0x7c00;
+        let mag = bits & 0x7fff;
+        sign == 0 && exp != 0x7c00 && mag != 0
+    })
+}
+
 fn label_ok(s: &str, max: usize) -> bool {
     !s.is_empty()
         && s.len() <= max
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+fn parse_pkv1(head: &Value, rest: &[u8]) -> Result<Envelope> {
+    let s = |key: &str| -> Result<String> {
+        head[key]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow!("header has no {key}"))
+    };
+    let (hub, src, scales_hash, body_hash, signer_hex, sig_hex) = (
+        s("hub_id_hash")?,
+        s("sender_id")?,
+        s("scales_blake3")?,
+        s("body_blake3")?,
+        s("signer")?,
+        s("ed25519_sig")?,
+    );
+    let commit = match head
+        .get("commit")
+        .or_else(|| head.get("anchor_commit_sha256"))
+    {
+        None => None,
+        Some(c) => {
+            let c = c.as_str().ok_or_else(|| anyhow!("bad commit"))?;
+            if c.len() != 64 || !c.bytes().all(|b| b.is_ascii_hexdigit()) {
+                bail!("bad commit");
+            }
+            Some(c.to_string())
+        }
+    };
+    let n_tokens = head["n_tokens"]
+        .as_u64()
+        .ok_or_else(|| anyhow!("header has no n_tokens"))? as usize;
+    let k = head["k_hub"]
+        .as_u64()
+        .ok_or_else(|| anyhow!("header has no k_hub"))? as usize;
+    if !(label_ok(&hub, 64) && hub.bytes().all(|b| b.is_ascii_hexdigit())) {
+        bail!("bad hub id");
+    }
+    if !label_ok(&src, 64) {
+        bail!("bad sender label");
+    }
+    if n_tokens == 0 || n_tokens > MAX_PKV1_TOKENS {
+        bail!("n_tokens out of range");
+    }
+    if k == 0 || k > MAX_HUB_K {
+        bail!("k out of range");
+    }
+    let scales_bytes = n_tokens
+        .checked_mul(2)
+        .ok_or_else(|| anyhow!("scales overflow"))?;
+    let body_bytes = n_tokens
+        .checked_mul(k)
+        .ok_or_else(|| anyhow!("body overflow"))?;
+    if rest.len() != scales_bytes + body_bytes {
+        bail!("PKV1 payload length mismatch");
+    }
+    let (scales_f16, body) = rest.split_at(scales_bytes);
+    if !f16_scales_positive_finite(scales_f16) {
+        bail!("non-finite or non-positive f16 scale in PKV1");
+    }
+    if hex(blake3::hash(scales_f16).as_bytes()) != scales_hash {
+        bail!("PKV1 scales do not match their hash");
+    }
+    if hex(blake3::hash(body).as_bytes()) != body_hash {
+        bail!("the body does not match its hash");
+    }
+    let signer =
+        playbox_core::record::unhex::<32>(&signer_hex).map_err(|e| anyhow!("bad signer: {e}"))?;
+    let sig = crate::steer::hex_to_64(&sig_hex)?;
+    VerifyingKey::from_bytes(&signer)
+        .map_err(|e| anyhow!("{e}"))?
+        .verify(
+            signed_pkv1_text(
+                &hub,
+                &src,
+                n_tokens,
+                k,
+                &scales_hash,
+                &body_hash,
+                &signer_hex,
+                commit.as_deref(),
+            )
+            .as_bytes(),
+            &Signature::from_bytes(&sig),
+        )
+        .map_err(|_| anyhow!("the signature is not valid"))?;
+    Ok(Envelope {
+        magic: *MAGIC_PKV1,
+        hub,
+        src,
+        k,
+        n_tokens,
+        scale_f32: "00000000".to_string(),
+        scales_f16: scales_f16.to_vec(),
+        signer,
+        body: body.to_vec(),
+        commit,
+    })
 }
 
 /// Check bytes from a peer and return the envelope. Refuses anything malformed, oversized, unsigned or with a body
@@ -92,7 +237,7 @@ fn label_ok(s: &str, max: usize) -> bool {
 ///
 /// Returns an error describing the first check that failed.
 pub fn parse(data: &[u8]) -> Result<Envelope> {
-    if data.len() < 8 || &data[..4] != MAGIC {
+    if data.len() < 8 || (&data[..4] != MAGIC && &data[..4] != MAGIC_PKV1) {
         bail!("not a latent message");
     }
     let n = u32::from_be_bytes([data[4], data[5], data[6], data[7]]) as usize;
@@ -101,6 +246,9 @@ pub fn parse(data: &[u8]) -> Result<Envelope> {
     }
     let head: Value =
         serde_json::from_slice(&data[8..8 + n]).map_err(|_| anyhow!("malformed header"))?;
+    if &data[..4] == MAGIC_PKV1 {
+        return parse_pkv1(&head, &data[8 + n..]);
+    }
     let s = |key: &str| -> Result<String> {
         head[key]
             .as_str()
@@ -167,14 +315,71 @@ pub fn parse(data: &[u8]) -> Result<Envelope> {
         )
         .map_err(|_| anyhow!("the signature is not valid"))?;
     Ok(Envelope {
+        magic: *MAGIC,
         hub,
         src,
         k,
+        n_tokens: 1,
         scale_f32: scale,
+        scales_f16: Vec::new(),
         signer,
         body: body.to_vec(),
         commit,
     })
+}
+
+/// Build and sign a multi-token `PKV1` KV-hub envelope (compatible with Python `HubKVPacket.sign`).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn pack_pkv1_with(
+    key: &ed25519_dalek::SigningKey,
+    hub: &str,
+    src: &str,
+    n_tokens: usize,
+    k_hub: usize,
+    scales_f16: &[u8],
+    body: &[u8],
+    commit: Option<&str>,
+) -> Vec<u8> {
+    let scales_hash = hex(blake3::hash(scales_f16).as_bytes());
+    let body_hash = hex(blake3::hash(body).as_bytes());
+    let signer = hex(key.verifying_key().as_bytes());
+    let sig = key.sign(
+        signed_pkv1_text(
+            hub,
+            src,
+            n_tokens,
+            k_hub,
+            &scales_hash,
+            &body_hash,
+            &signer,
+            commit,
+        )
+        .as_bytes(),
+    );
+    let commit_hex = commit.unwrap_or(&body_hash);
+    let mut h = json!({
+        "anchor_commit_sha256": commit_hex,
+        "body_blake3": body_hash,
+        "body_sha256": body_hash,
+        "ed25519_sig": hex(&sig.to_bytes()),
+        "hub_id_hash": hub,
+        "k_hub": k_hub,
+        "n_tokens": n_tokens,
+        "scales_blake3": scales_hash,
+        "sender_id": src,
+        "signer": signer,
+    });
+    if let Some(c) = commit {
+        h["commit"] = json!(c);
+    }
+    let head = h.to_string().into_bytes();
+    let mut out = MAGIC_PKV1.to_vec();
+    out.extend_from_slice(&u32::try_from(head.len()).unwrap_or(u32::MAX).to_be_bytes());
+    out.extend_from_slice(&head);
+    out.extend_from_slice(scales_f16);
+    out.extend_from_slice(body);
+    out
 }
 
 /// Build and sign an envelope (what a Rust sender and the tests use; the Python side has the same layout).
