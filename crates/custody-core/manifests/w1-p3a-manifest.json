@@ -16,7 +16,8 @@
     "playbox_cargo_test_workspace": {
       "passed": 734,
       "failed": 0,
-      "suites": 78
+      "suites": 78,
+      "ignored": 2
     },
     "playbox_t3_bundle": {
       "test": "published_t3_confidential_space_bundle_verifies_offline",
@@ -42,9 +43,41 @@
     "python_custody_verify_parity": {
       "canonical_vectors": 6,
       "receipt_checks": 10,
-      "mismatches": 0
+      "mismatches": 0,
+      "admission_cases": 135,
+      "admitted_receipts": 37
     },
-    "null_results": "No final preregistered parity gate produced a null or failure. During development, concurrent Lean checks exposed a pre-existing temp-directory collision in formasec; the kernel now uses unique per-run directories and the full gate passes."
+    "null_results": "No final preregistered parity gate produced a null or failure. During development, concurrent Lean checks exposed a pre-existing temp-directory collision in formasec; the kernel now uses unique per-run directories and the full gate passes.",
+    "continuation_reproduction": {
+      "session": "3fa05575b954408691276fdedd00eb3c",
+      "reran_at_utc": "2026-12-03T19:20:17Z",
+      "playbox_cargo_test_workspace": {
+        "passed": 734,
+        "failed": 0,
+        "ignored": 2,
+        "suites": 78
+      },
+      "playbox_t3_bundle_passed": true,
+      "formasec_cargo_test_workspace": {
+        "passed": 36,
+        "failed": 0,
+        "suites": 6
+      },
+      "formasec_differential": {
+        "cases": 135,
+        "admitted": 37,
+        "diffs": 0
+      },
+      "python_custody_verify_parity": {
+        "tests": 2,
+        "admission_cases": 135,
+        "admitted_receipts": 37,
+        "canonical_vectors": 6,
+        "receipt_checks": 10,
+        "mismatches": 0
+      },
+      "custody_verify_release_sha256_reproduced": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
+    }
   },
   "spend": [
     {
@@ -54,6 +87,16 @@
       "node_id": "devin-box",
       "gpu": "none",
       "duration_s": 3800,
+      "usd": 0,
+      "artifact_sha256": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
+    },
+    {
+      "timestamp": "2026-12-03T19:20:17Z",
+      "agent_id": "W1-P3A",
+      "provider": "devin-cloud-cpu",
+      "node_id": "devin-box",
+      "gpu": "none",
+      "duration_s": 797,
       "usd": 0,
       "artifact_sha256": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
     }
