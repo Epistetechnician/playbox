@@ -41,6 +41,12 @@ def main():
             lines.append(
                 f"| {d['model_id']} | {r['slots_per_cluster']} | {pct(r['exact_recall_rate'])} | {pct(r['path_exact_recall_rate'])} | {pct(r['line_exact_recall_rate'])} | {r['poison_leak_count']} | {pct(r['target_file_retrieval_rate'])} | {r['online_token_compression_vs_full_context_x']}× | {r['kv_slot_compression_x']}× | {r['train_meta']['train_wall_s'] / 60:.1f} |"
             )
+    refs = [r for d in atlas for r in d.get("reference_runs", [])]
+    if refs:
+        lines += ["", "### Plaintext extraction ceiling (same retrieved clusters)", "", "| model | slots | exact recall | path | line | poison leaks |", "|---|---:|---:|---:|---:|---:|"]
+        for d in atlas:
+            for r in d.get("reference_runs", []):
+                lines.append(f"| {d['model_id']} | {r['slots_per_cluster']} | {pct(r['exact_recall_rate'])} | {pct(r['path_exact_recall_rate'])} | {pct(r['line_exact_recall_rate'])} | {r['poison_leak_count']} |")
     nulls = [r for d in atlas for r in d.get("nulls", [])]
     if nulls:
         lines += ["", "### Naive average-pooling nulls", "", "| model | slots | exact recall | path | line | poison leaks |", "|---|---:|---:|---:|---:|---:|"]
