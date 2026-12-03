@@ -1,0 +1,2240 @@
+[
+  {
+    "repo": "log",
+    "language": "rust",
+    "kind": "path",
+    "entity": "log/src/kv/value.rs::from_dyn_debug",
+    "expect": "log/src/kv/value.rs",
+    "pred": "log/src/kv/value.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "log/src/kv/value.rs",
+      "debug/src/common.js"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 74.71,
+    "total_ms": 362.87
+  },
+  {
+    "repo": "log",
+    "language": "rust",
+    "kind": "line",
+    "entity": "log/src/kv/value.rs::from_dyn_debug",
+    "expect": "175",
+    "pred": "165",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "log/src/kv/value.rs"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 68.33,
+    "total_ms": 207.4
+  },
+  {
+    "repo": "anyhow",
+    "language": "rust",
+    "kind": "path",
+    "entity": "anyhow/src/error.rs::downcast_ref",
+    "expect": "anyhow/src/error.rs",
+    "pred": "\u4efb\u4f55how/src/error.rs",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "anyhow/src/error.rs",
+      "is/source/types.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 72.99,
+    "total_ms": 304.36
+  },
+  {
+    "repo": "anyhow",
+    "language": "rust",
+    "kind": "line",
+    "entity": "anyhow/src/error.rs::downcast_ref",
+    "expect": "536",
+    "pred": "48",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "anyhow/src/error.rs",
+      "anyhow/src/chain.rs"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.96,
+    "total_ms": 163.86
+  },
+  {
+    "repo": "thiserror",
+    "language": "rust",
+    "kind": "path",
+    "entity": "thiserror/impl/src/attr.rs::follows_hyphen",
+    "expect": "thiserror/impl/src/attr.rs",
+    "pred": "thiserror/impl/src/attr.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "thiserror/impl/src/attr.rs"
+    ],
+    "online_query_tokens": 23,
+    "injected_kb_slots": 108,
+    "prefill_ms": 63.33,
+    "total_ms": 434.77
+  },
+  {
+    "repo": "thiserror",
+    "language": "rust",
+    "kind": "line",
+    "entity": "thiserror/impl/src/attr.rs::follows_hyphen",
+    "expect": "325",
+    "pred": "344",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "thiserror/impl/src/attr.rs"
+    ],
+    "online_query_tokens": 31,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.51,
+    "total_ms": 208.54
+  },
+  {
+    "repo": "serde",
+    "language": "rust",
+    "kind": "path",
+    "entity": "serde/serde/src/private/ser.rs::serialize_bool",
+    "expect": "serde/serde/src/private/ser.rs",
+    "pred": "json/src/ser.rs",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "json/src/ser.rs",
+      "serde/serde/src/private/ser.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 70.79,
+    "total_ms": 303.71
+  },
+  {
+    "repo": "serde",
+    "language": "rust",
+    "kind": "line",
+    "entity": "serde/serde/src/private/ser.rs::serialize_bool",
+    "expect": "117",
+    "pred": "145",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "serde/serde/src/private/ser.rs",
+      "json/src/ser.rs"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.52,
+    "total_ms": 210.72
+  },
+  {
+    "repo": "json",
+    "language": "rust",
+    "kind": "path",
+    "entity": "json/src/read.rs::parse_str_raw",
+    "expect": "json/src/read.rs",
+    "pred": "json/src/read.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "json/src/read.rs",
+      "bitflags/src/parser.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 71.43,
+    "total_ms": 262.11
+  },
+  {
+    "repo": "json",
+    "language": "rust",
+    "kind": "line",
+    "entity": "json/src/read.rs::parse_str_raw",
+    "expect": "76",
+    "pred": "104",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "json/src/read.rs"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 108,
+    "prefill_ms": 73.2,
+    "total_ms": 217.45
+  },
+  {
+    "repo": "byteorder",
+    "language": "rust",
+    "kind": "path",
+    "entity": "byteorder/src/io.rs::read_i128",
+    "expect": "byteorder/src/io.rs",
+    "pred": "byteorder/src/io.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "byteorder/src/io.rs",
+      "json/src/ser.rs"
+    ],
+    "online_query_tokens": 23,
+    "injected_kb_slots": 140,
+    "prefill_ms": 73.13,
+    "total_ms": 306.06
+  },
+  {
+    "repo": "byteorder",
+    "language": "rust",
+    "kind": "line",
+    "entity": "byteorder/src/io.rs::read_i128",
+    "expect": "402",
+    "pred": "234",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "byteorder/src/io.rs"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.57,
+    "total_ms": 208.86
+  },
+  {
+    "repo": "crossbeam-utils",
+    "language": "rust",
+    "kind": "path",
+    "entity": "crossbeam-utils/src/atomic/atomic_cell.rs::compare_and_swap",
+    "expect": "crossbeam-utils/src/atomic/atomic_cell.rs",
+    "pred": "crossbeam-utils/src/atomic_cell.rs",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "crossbeam-utils/src/atomic/atomic_cell.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 108,
+    "prefill_ms": 68.35,
+    "total_ms": 448.6
+  },
+  {
+    "repo": "crossbeam-utils",
+    "language": "rust",
+    "kind": "line",
+    "entity": "crossbeam-utils/src/atomic/atomic_cell.rs::compare_and_swap",
+    "expect": "187",
+    "pred": "234",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "crossbeam-utils/src/atomic/atomic_cell.rs"
+    ],
+    "online_query_tokens": 31,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.64,
+    "total_ms": 205.08
+  },
+  {
+    "repo": "rayon",
+    "language": "rust",
+    "kind": "path",
+    "entity": "rayon/rayon-demo/src/find/mod.rs::serial_find_end",
+    "expect": "rayon/rayon-demo/src/find/mod.rs",
+    "pred": "rayon/rayon-demo/src/find_end.rs",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "rayon/rayon-demo/src/find/mod.rs",
+      "fastify/lib/content-type-parser.js"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.96,
+    "total_ms": 523.24
+  },
+  {
+    "repo": "rayon",
+    "language": "rust",
+    "kind": "line",
+    "entity": "rayon/rayon-demo/src/find/mod.rs::serial_find_end",
+    "expect": "98",
+    "pred": "104",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "rayon/rayon-demo/src/find/mod.rs"
+    ],
+    "online_query_tokens": 31,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.72,
+    "total_ms": 202.57
+  },
+  {
+    "repo": "bytes",
+    "language": "rust",
+    "kind": "path",
+    "entity": "bytes/src/buf/buf_impl.rs::chunks_vectored",
+    "expect": "bytes/src/buf/buf_impl.rs",
+    "pred": "bytes/src/buf/buf_impl.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "bytes/src/buf/buf_impl.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.47,
+    "total_ms": 432.32
+  },
+  {
+    "repo": "bytes",
+    "language": "rust",
+    "kind": "line",
+    "entity": "bytes/src/buf/buf_impl.rs::chunks_vectored",
+    "expect": "213",
+    "pred": "44",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "bytes/src/buf/buf_impl.rs"
+    ],
+    "online_query_tokens": 29,
+    "injected_kb_slots": 108,
+    "prefill_ms": 73.26,
+    "total_ms": 167.45
+  },
+  {
+    "repo": "clap",
+    "language": "rust",
+    "kind": "path",
+    "entity": "clap/clap_builder/src/derive.rs::try_parse_from",
+    "expect": "clap/clap_builder/src/derive.rs",
+    "pred": "clap/clap_builder/src/derive.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "clap/clap_builder/src/derive.rs",
+      "thiserror/impl/src/fmt.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.98,
+    "total_ms": 476.47
+  },
+  {
+    "repo": "clap",
+    "language": "rust",
+    "kind": "line",
+    "entity": "clap/clap_builder/src/derive.rs::try_parse_from",
+    "expect": "71",
+    "pred": "155",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "clap/clap_builder/src/derive.rs"
+    ],
+    "online_query_tokens": 30,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.94,
+    "total_ms": 204.08
+  },
+  {
+    "repo": "http",
+    "language": "rust",
+    "kind": "path",
+    "entity": "http/src/header/map.rs::MaxSizeReached",
+    "expect": "http/src/header/map.rs",
+    "pred": "http/src/header/map.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "http/src/header/map.rs",
+      "anyhow/src/chain.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.3,
+    "total_ms": 294.74
+  },
+  {
+    "repo": "http",
+    "language": "rust",
+    "kind": "line",
+    "entity": "http/src/header/map.rs::MaxSizeReached",
+    "expect": "268",
+    "pred": "185",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "http/src/header/map.rs"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.1,
+    "total_ms": 203.06
+  },
+  {
+    "repo": "tracing",
+    "language": "rust",
+    "kind": "path",
+    "entity": "tracing/tracing-core/src/field.rs::record_bytes",
+    "expect": "tracing/tracing-core/src/field.rs",
+    "pred": "bytes/src/buf/buf_mut.rs",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "tracing/tracing-core/src/field.rs",
+      "bytes/src/buf/buf_mut.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.38,
+    "total_ms": 428.03
+  },
+  {
+    "repo": "tracing",
+    "language": "rust",
+    "kind": "line",
+    "entity": "tracing/tracing-core/src/field.rs::record_bytes",
+    "expect": "321",
+    "pred": "325",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "tracing/tracing-core/src/field.rs"
+    ],
+    "online_query_tokens": 29,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.36,
+    "total_ms": 203.77
+  },
+  {
+    "repo": "bitflags",
+    "language": "rust",
+    "kind": "path",
+    "entity": "bitflags/src/public.rs::from_bits_retain",
+    "expect": "bitflags/src/public.rs",
+    "pred": "bitflags/src/public.rs",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "bitflags/src/public.rs"
+    ],
+    "online_query_tokens": 22,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.43,
+    "total_ms": 303.11
+  },
+  {
+    "repo": "bitflags",
+    "language": "rust",
+    "kind": "line",
+    "entity": "bitflags/src/public.rs::from_bits_retain",
+    "expect": "59",
+    "pred": "77",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "bitflags/src/public.rs"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 67.5,
+    "total_ms": 162.05
+  },
+  {
+    "repo": "zod",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "zod/packages/zod/src/v3/ZodError.ts::StringValidation",
+    "expect": "zod/packages/zod/src/v3/ZodError.ts",
+    "pred": "zod/packages/zod/src/v3/ZodError.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "zod/packages/zod/src/v3/ZodError.ts",
+      "execa/lib/ipc/validation.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.9,
+    "total_ms": 609.59
+  },
+  {
+    "repo": "zod",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "zod/packages/zod/src/v3/ZodError.ts::StringValidation",
+    "expect": "88",
+    "pred": "64",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "zod/packages/zod/src/v3/ZodError.ts"
+    ],
+    "online_query_tokens": 32,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.44,
+    "total_ms": 158.45
+  },
+  {
+    "repo": "type-fest",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "type-fest/source/array-slice.d.ts::arraySlice",
+    "expect": "type-fest/source/array-slice.d.ts",
+    "pred": "type-fest/source/array-slice.d.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "type-fest/source/array-slice.d.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 108,
+    "prefill_ms": 63.55,
+    "total_ms": 473.96
+  },
+  {
+    "repo": "type-fest",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "type-fest/source/array-slice.d.ts::arraySlice",
+    "expect": "49",
+    "pred": "74",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "type-fest/source/array-slice.d.ts"
+    ],
+    "online_query_tokens": 29,
+    "injected_kb_slots": 108,
+    "prefill_ms": 67.93,
+    "total_ms": 164.92
+  },
+  {
+    "repo": "p-limit",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "p-limit/index.js::limitFunction",
+    "expect": "p-limit/index.js",
+    "pred": "p-limit/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "p-limit/index.js",
+      "p-limit/scripts/benchmarker.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.46,
+    "total_ms": 254.86
+  },
+  {
+    "repo": "p-limit",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "p-limit/index.js::limitFunction",
+    "expect": "133",
+    "pred": "166",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "p-limit/index.js",
+      "p-limit/scripts/benchmarker.js"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.99,
+    "total_ms": 210.68
+  },
+  {
+    "repo": "p-map",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "p-map/index.js::signalListener",
+    "expect": "p-map/index.js",
+    "pred": "p-map/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "p-map/index.js",
+      "node-fetch/@types/index.d.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.42,
+    "total_ms": 253.99
+  },
+  {
+    "repo": "p-map",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "p-map/index.js::signalListener",
+    "expect": "81",
+    "pred": "100",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "p-map/index.js",
+      "p-map/index.d.ts"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 70.78,
+    "total_ms": 210.9
+  },
+  {
+    "repo": "execa",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "execa/lib/ipc/validation.js::getMethodName",
+    "expect": "execa/lib/ipc/validation.js",
+    "pred": "execa/lib/ipc/validation.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "execa/lib/ipc/validation.js",
+      "mux/route.go"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 75.07,
+    "total_ms": 398.77
+  },
+  {
+    "repo": "execa",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "execa/lib/ipc/validation.js::getMethodName",
+    "expect": "107",
+    "pred": "66",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "execa/lib/ipc/validation.js"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.33,
+    "total_ms": 161.57
+  },
+  {
+    "repo": "is",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "is/source/index.ts::hasPromiseApi",
+    "expect": "is/source/index.ts",
+    "pred": "is/source/index.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "is/source/index.ts",
+      "p-map/index.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.88,
+    "total_ms": 250.77
+  },
+  {
+    "repo": "is",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "is/source/index.ts::hasPromiseApi",
+    "expect": "261",
+    "pred": "35",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "is/source/index.ts",
+      "ora/index.d.ts"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.54,
+    "total_ms": 161.53
+  },
+  {
+    "repo": "ky",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "ky/source/types/options.ts::RequestOptions",
+    "expect": "ky/source/types/options.ts",
+    "pred": "ky/source/types/options.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ky/source/types/options.ts",
+      "node-fetch/@types/index.d.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.32,
+    "total_ms": 294.36
+  },
+  {
+    "repo": "ky",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "ky/source/types/options.ts::RequestOptions",
+    "expect": "447",
+    "pred": "50",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ky/source/types/options.ts"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.93,
+    "total_ms": 157.58
+  },
+  {
+    "repo": "axios",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "axios/index.d.ts::MethodsHeaders",
+    "expect": "axios/index.d.ts",
+    "pred": "axios/index.d.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "axios/index.d.ts",
+      "node-fetch/@types/index.d.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.0,
+    "total_ms": 246.66
+  },
+  {
+    "repo": "axios",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "axios/index.d.ts::MethodsHeaders",
+    "expect": "12",
+    "pred": "144",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "axios/index.d.ts"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.33,
+    "total_ms": 201.61
+  },
+  {
+    "repo": "uuidjs",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "uuidjs/src/md5-browser.ts::bitRotateLeft",
+    "expect": "uuidjs/src/md5-browser.ts",
+    "pred": "uuidjs/src/md5-browser.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "uuidjs/src/md5-browser.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.87,
+    "total_ms": 379.98
+  },
+  {
+    "repo": "uuidjs",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "uuidjs/src/md5-browser.ts::bitRotateLeft",
+    "expect": "178",
+    "pred": "144",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "uuidjs/src/md5-browser.ts"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.21,
+    "total_ms": 200.77
+  },
+  {
+    "repo": "dayjs",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "dayjs/types/index.d.ts::isDayjs",
+    "expect": "dayjs/types/index.d.ts",
+    "pred": "dayjs/types/index.d.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "dayjs/types/index.d.ts",
+      "dayjs/types/plugin/localeData.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.85,
+    "total_ms": 336.21
+  },
+  {
+    "repo": "dayjs",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "dayjs/types/index.d.ts::isDayjs",
+    "expect": "424",
+    "pred": "34",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "dayjs/types/index.d.ts",
+      "dayjs/types/plugin/localeData.d.ts"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.49,
+    "total_ms": 160.02
+  },
+  {
+    "repo": "micromatch",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "micromatch/index.js::isEmptyString",
+    "expect": "micromatch/index.js",
+    "pred": "micromatch/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "micromatch/index.js",
+      "is/source/types.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.88,
+    "total_ms": 291.85
+  },
+  {
+    "repo": "micromatch",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "micromatch/index.js::isEmptyString",
+    "expect": "8",
+    "pred": "42",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "micromatch/index.js",
+      "is-stream/index.js"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.01,
+    "total_ms": 160.4
+  },
+  {
+    "repo": "ansi-escapes",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "ansi-escapes/base.d.ts::cursorBackward",
+    "expect": "ansi-escapes/base.d.ts",
+    "pred": "ansi-escapes/base.d.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ansi-escapes/base.d.ts",
+      "ansi-escapes/base.js"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.15,
+    "total_ms": 385.79
+  },
+  {
+    "repo": "ansi-escapes",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "ansi-escapes/base.d.ts::cursorBackward",
+    "expect": "113",
+    "pred": "104",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ansi-escapes/base.d.ts",
+      "ansi-escapes/base.js"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.22,
+    "total_ms": 204.46
+  },
+  {
+    "repo": "ora",
+    "language": "typescript",
+    "kind": "path",
+    "entity": "ora/index.js::writeGrapheme",
+    "expect": "ora/index.js",
+    "pred": "ora/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ora/index.js",
+      "http/src/extensions.rs"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.65,
+    "total_ms": 203.91
+  },
+  {
+    "repo": "ora",
+    "language": "typescript",
+    "kind": "line",
+    "entity": "ora/index.js::writeGrapheme",
+    "expect": "52",
+    "pred": "89",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ora/index.js",
+      "ora/index.d.ts"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.95,
+    "total_ms": 158.99
+  },
+  {
+    "repo": "lodash",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "lodash/fp/_baseConvert.js::createConverter",
+    "expect": "lodash/fp/_baseConvert.js",
+    "pred": "lodash/fp/_baseConvert.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "lodash/fp/_baseConvert.js",
+      "chalk/source/index.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 65.85,
+    "total_ms": 382.79
+  },
+  {
+    "repo": "lodash",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "lodash/fp/_baseConvert.js::createConverter",
+    "expect": "388",
+    "pred": "344",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "lodash/fp/_baseConvert.js"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.63,
+    "total_ms": 202.98
+  },
+  {
+    "repo": "underscore",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "underscore/underscore-esm.js::restArguments",
+    "expect": "underscore/underscore-esm.js",
+    "pred": "underscore/underscore-es.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "underscore/underscore-esm.js",
+      "underscore/underscore-umd.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.44,
+    "total_ms": 297.46
+  },
+  {
+    "repo": "underscore",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "underscore/underscore-esm.js::restArguments",
+    "expect": "55",
+    "pred": "284",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "underscore/underscore-esm.js",
+      "underscore/underscore-umd.js"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.81,
+    "total_ms": 206.99
+  },
+  {
+    "repo": "async",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "async/docs/v2/scripts/async.js::invokeCallback",
+    "expect": "async/docs/v2/scripts/async.js",
+    "pred": "async/docs/v3/scripts/async.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "async/docs/v3/scripts/async.js",
+      "async/docs/v2/scripts/async.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.54,
+    "total_ms": 433.38
+  },
+  {
+    "repo": "async",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "async/docs/v2/scripts/async.js::invokeCallback",
+    "expect": "213",
+    "pred": "205",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "async/docs/v2/scripts/async.js",
+      "async/docs/v3/scripts/async.js"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 140,
+    "prefill_ms": 78.54,
+    "total_ms": 220.07
+  },
+  {
+    "repo": "debug",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "debug/src/common.js::matchesTemplate",
+    "expect": "debug/src/common.js",
+    "pred": "debug/src/common.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "debug/src/common.js",
+      "cobra/command.go"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.76,
+    "total_ms": 255.76
+  },
+  {
+    "repo": "debug",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "debug/src/common.js::matchesTemplate",
+    "expect": "192",
+    "pred": "182",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "debug/src/common.js"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 108,
+    "prefill_ms": 67.25,
+    "total_ms": 208.55
+  },
+  {
+    "repo": "chalk",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "chalk/source/vendor/ansi-styles/index.d.ts::UnderlineColor",
+    "expect": "chalk/source/vendor/ansi-styles/index.d.ts",
+    "pred": "chalk/source/vendor/ansi-styles/index.d.ts",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "chalk/source/vendor/ansi-styles/index.d.ts",
+      "ora/index.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 70.28,
+    "total_ms": 529.82
+  },
+  {
+    "repo": "chalk",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "chalk/source/vendor/ansi-styles/index.d.ts::UnderlineColor",
+    "expect": "155",
+    "pred": "155",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "chalk/source/vendor/ansi-styles/index.d.ts"
+    ],
+    "online_query_tokens": 31,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.55,
+    "total_ms": 205.65
+  },
+  {
+    "repo": "node-fetch",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "node-fetch/@types/index.d.ts::isRedirect",
+    "expect": "node-fetch/@types/index.d.ts",
+    "pred": "is-stream/index.d.ts",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": false,
+    "selected_clusters": [
+      "__preamble__",
+      "is-stream/index.d.ts",
+      "is/source/types.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.81,
+    "total_ms": 299.2
+  },
+  {
+    "repo": "node-fetch",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "node-fetch/@types/index.d.ts::isRedirect",
+    "expect": "218",
+    "pred": "144",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "node-fetch/@types/index.d.ts"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.79,
+    "total_ms": 201.86
+  },
+  {
+    "repo": "express",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "express/lib/response.js::ondirectory",
+    "expect": "express/lib/response.js",
+    "pred": "express/lib/response.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "express/lib/response.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 108,
+    "prefill_ms": 63.59,
+    "total_ms": 245.88
+  },
+  {
+    "repo": "express",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "express/lib/response.js::ondirectory",
+    "expect": "939",
+    "pred": "93",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "express/lib/response.js",
+      "express/lib/utils.js"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.97,
+    "total_ms": 159.74
+  },
+  {
+    "repo": "koa",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "koa/lib/application.js::handleResponse",
+    "expect": "koa/lib/application.js",
+    "pred": "koa/lib/application.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "koa/lib/application.js",
+      "execa/lib/stdio/handle.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.25,
+    "total_ms": 246.99
+  },
+  {
+    "repo": "koa",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "koa/lib/application.js::handleResponse",
+    "expect": "223",
+    "pred": "232",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "koa/lib/application.js",
+      "koa/lib/response.js"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.5,
+    "total_ms": 204.47
+  },
+  {
+    "repo": "fastify",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "fastify/fastify.js::disposableHook",
+    "expect": "fastify/fastify.js",
+    "pred": "fastify/fastify.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "fastify/fastify.js",
+      "logrus/exported.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.28,
+    "total_ms": 298.53
+  },
+  {
+    "repo": "fastify",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "fastify/fastify.js::disposableHook",
+    "expect": "101",
+    "pred": "67",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "fastify/fastify.js"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 108,
+    "prefill_ms": 68.44,
+    "total_ms": 162.73
+  },
+  {
+    "repo": "strip-ansi",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "strip-ansi/index.d.ts::stripAnsi",
+    "expect": "strip-ansi/index.d.ts",
+    "pred": "strip-ansi/index.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "strip-ansi/index.js",
+      "strip-ansi/index.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.77,
+    "total_ms": 297.19
+  },
+  {
+    "repo": "strip-ansi",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "strip-ansi/index.d.ts::stripAnsi",
+    "expect": "15",
+    "pred": "15",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "strip-ansi/index.d.ts",
+      "strip-ansi/index.js"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.92,
+    "total_ms": 159.62
+  },
+  {
+    "repo": "ansi-regex",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "ansi-regex/index.d.ts::ansiRegex",
+    "expect": "ansi-regex/index.d.ts",
+    "pred": "ansi-regex/index.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ansi-regex/index.js",
+      "ansi-regex/index.d.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 65.06,
+    "total_ms": 291.49
+  },
+  {
+    "repo": "ansi-regex",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "ansi-regex/index.d.ts::ansiRegex",
+    "expect": "33",
+    "pred": "1",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "ansi-regex/index.d.ts",
+      "ansi-regex/index.js"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.87,
+    "total_ms": 116.26
+  },
+  {
+    "repo": "is-stream",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "is-stream/index.d.ts::isDuplexStream",
+    "expect": "is-stream/index.d.ts",
+    "pred": "is-stream/index.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "is-stream/index.js",
+      "is-stream/index.d.ts"
+    ],
+    "online_query_tokens": 22,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.32,
+    "total_ms": 247.54
+  },
+  {
+    "repo": "is-stream",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "is-stream/index.d.ts::isDuplexStream",
+    "expect": "75",
+    "pred": "73",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "is-stream/index.d.ts",
+      "is-stream/index.js"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.82,
+    "total_ms": 159.53
+  },
+  {
+    "repo": "mimic-fn",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "mimic-fn/index.js::changeToString",
+    "expect": "mimic-fn/index.js",
+    "pred": "mimic-fn/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "mimic-fn/index.js",
+      "log/src/kv/value.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 65.02,
+    "total_ms": 379.94
+  },
+  {
+    "repo": "mimic-fn",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "mimic-fn/index.js::changeToString",
+    "expect": "52",
+    "pred": "64",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "mimic-fn/index.js",
+      "mimic-fn/index.d.ts"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.4,
+    "total_ms": 160.5
+  },
+  {
+    "repo": "camelcase",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "camelcase/index.js::postProcess",
+    "expect": "camelcase/index.js",
+    "pred": "camelcase/index.js",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "camelcase/index.js",
+      "pify/index.js"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.59,
+    "total_ms": 249.39
+  },
+  {
+    "repo": "camelcase",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "camelcase/index.js::postProcess",
+    "expect": "130",
+    "pred": "76",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "camelcase/index.js",
+      "camelcase/index.d.ts"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.3,
+    "total_ms": 159.85
+  },
+  {
+    "repo": "decamelize",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "decamelize/index.d.ts::decamelize",
+    "expect": "decamelize/index.d.ts",
+    "pred": "decamelize/index.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "decamelize/index.js",
+      "decamelize/index.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.46,
+    "total_ms": 292.65
+  },
+  {
+    "repo": "decamelize",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "decamelize/index.d.ts::decamelize",
+    "expect": "57",
+    "pred": "11",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "decamelize/index.d.ts",
+      "decamelize/index.js"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.05,
+    "total_ms": 159.35
+  },
+  {
+    "repo": "escape-string-regexp",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "escape-string-regexp/index.d.ts::escapeStringRegexp",
+    "expect": "escape-string-regexp/index.d.ts",
+    "pred": "escape-string-regexp/index.js",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "escape-string-regexp/index.js",
+      "escape-string-regexp/index.d.ts"
+    ],
+    "online_query_tokens": 22,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.18,
+    "total_ms": 294.41
+  },
+  {
+    "repo": "escape-string-regexp",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "escape-string-regexp/index.d.ts::escapeStringRegexp",
+    "expect": "16",
+    "pred": "16",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "escape-string-regexp/index.d.ts",
+      "escape-string-regexp/index.js"
+    ],
+    "online_query_tokens": 28,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.51,
+    "total_ms": 158.36
+  },
+  {
+    "repo": "pify",
+    "language": "javascript",
+    "kind": "path",
+    "entity": "pify/index.d.ts::StringEndsWith",
+    "expect": "pify/index.d.ts",
+    "pred": "escape-string-regexp/index.d.ts",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "pify/index.d.ts",
+      "escape-string-regexp/index.d.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.54,
+    "total_ms": 373.4
+  },
+  {
+    "repo": "pify",
+    "language": "javascript",
+    "kind": "line",
+    "entity": "pify/index.d.ts::StringEndsWith",
+    "expect": "11",
+    "pred": "62",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "pify/index.d.ts",
+      "pify/index.js"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.68,
+    "total_ms": 162.91
+  },
+  {
+    "repo": "cobra",
+    "language": "go",
+    "kind": "path",
+    "entity": "cobra/bash_completions.go::writeShortFlag",
+    "expect": "cobra/bash_completions.go",
+    "pred": "cobra/bash_completions.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "cobra/bash_completions.go",
+      "pflag/flag.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.97,
+    "total_ms": 345.07
+  },
+  {
+    "repo": "cobra",
+    "language": "go",
+    "kind": "line",
+    "entity": "cobra/bash_completions.go::writeShortFlag",
+    "expect": "497",
+    "pred": "66",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "cobra/bash_completions.go"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.42,
+    "total_ms": 161.03
+  },
+  {
+    "repo": "pflag",
+    "language": "go",
+    "kind": "path",
+    "entity": "pflag/flag.go::GetNormalizeFunc",
+    "expect": "pflag/flag.go",
+    "pred": "pflag/flag.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "pflag/flag.go",
+      "mux/mux.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 70.04,
+    "total_ms": 300.47
+  },
+  {
+    "repo": "pflag",
+    "language": "go",
+    "kind": "line",
+    "entity": "pflag/flag.go::GetNormalizeFunc",
+    "expect": "288",
+    "pred": "248",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "pflag/flag.go",
+      "pflag/golangflag.go"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.87,
+    "total_ms": 209.14
+  },
+  {
+    "repo": "viper",
+    "language": "go",
+    "kind": "path",
+    "entity": "viper/viper.go::EnvKeyReplacer",
+    "expect": "viper/viper.go",
+    "pred": "viper/viper.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "viper/viper.go",
+      "gin/context.go"
+    ],
+    "online_query_tokens": 22,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.24,
+    "total_ms": 302.11
+  },
+  {
+    "repo": "viper",
+    "language": "go",
+    "kind": "line",
+    "entity": "viper/viper.go::EnvKeyReplacer",
+    "expect": "215",
+    "pred": "266",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "viper/viper.go"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 68.86,
+    "total_ms": 212.39
+  },
+  {
+    "repo": "logrus",
+    "language": "go",
+    "kind": "path",
+    "entity": "logrus/entry.go::getPackageName",
+    "expect": "logrus/entry.go",
+    "pred": "logrus/entry.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "logrus/entry.go",
+      "mux/route.go"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.52,
+    "total_ms": 294.7
+  },
+  {
+    "repo": "logrus",
+    "language": "go",
+    "kind": "line",
+    "entity": "logrus/entry.go::getPackageName",
+    "expect": "222",
+    "pred": "164",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "logrus/entry.go"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.89,
+    "total_ms": 202.34
+  },
+  {
+    "repo": "mux",
+    "language": "go",
+    "kind": "path",
+    "entity": "mux/mux.go::UseEncodedPath",
+    "expect": "mux/mux.go",
+    "pred": "mux/mux.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "mux/mux.go",
+      "gin/context.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.54,
+    "total_ms": 249.92
+  },
+  {
+    "repo": "mux",
+    "language": "go",
+    "kind": "line",
+    "entity": "mux/mux.go::UseEncodedPath",
+    "expect": "304",
+    "pred": "144",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "mux/mux.go",
+      "mux/route.go"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.46,
+    "total_ms": 205.48
+  },
+  {
+    "repo": "websocket",
+    "language": "go",
+    "kind": "path",
+    "entity": "websocket/conn.go::IsCloseError",
+    "expect": "websocket/conn.go",
+    "pred": "websocket/conn.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "websocket/conn.go",
+      "is/source/types.ts"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 69.37,
+    "total_ms": 250.87
+  },
+  {
+    "repo": "websocket",
+    "language": "go",
+    "kind": "line",
+    "entity": "websocket/conn.go::IsCloseError",
+    "expect": "150",
+    "pred": "222",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "websocket/conn.go"
+    ],
+    "online_query_tokens": 25,
+    "injected_kb_slots": 108,
+    "prefill_ms": 66.02,
+    "total_ms": 203.78
+  },
+  {
+    "repo": "testify",
+    "language": "go",
+    "kind": "path",
+    "entity": "testify/_codegen/main.go::parseTemplates",
+    "expect": "testify/_codegen/main.go",
+    "pred": "testify/_codegen/main.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "testify/_codegen/main.go",
+      "bitflags/src/parser.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.47,
+    "total_ms": 297.41
+  },
+  {
+    "repo": "testify",
+    "language": "go",
+    "kind": "line",
+    "entity": "testify/_codegen/main.go::parseTemplates",
+    "expect": "97",
+    "pred": "238",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "testify/_codegen/main.go"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.19,
+    "total_ms": 201.36
+  },
+  {
+    "repo": "errors",
+    "language": "go",
+    "kind": "path",
+    "entity": "errors/errors.go::WithMessagef",
+    "expect": "errors/errors.go",
+    "pred": "errors/errors.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "errors/errors.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.54,
+    "total_ms": 202.22
+  },
+  {
+    "repo": "errors",
+    "language": "go",
+    "kind": "line",
+    "entity": "errors/errors.go::WithMessagef",
+    "expect": "229",
+    "pred": "153",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "errors/errors.go"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.03,
+    "total_ms": 204.16
+  },
+  {
+    "repo": "uuid",
+    "language": "go",
+    "kind": "path",
+    "entity": "uuid/uuid.go::ParseBytes",
+    "expect": "uuid/uuid.go",
+    "pred": "uuid/uuid.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "uuid/uuid.go",
+      "bitflags/src/parser.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.41,
+    "total_ms": 248.29
+  },
+  {
+    "repo": "uuid",
+    "language": "go",
+    "kind": "line",
+    "entity": "uuid/uuid.go::ParseBytes",
+    "expect": "148",
+    "pred": "142",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "uuid/uuid.go"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.4,
+    "total_ms": 205.24
+  },
+  {
+    "repo": "chi",
+    "language": "go",
+    "kind": "path",
+    "entity": "chi/_examples/rest/main.go::SearchArticles",
+    "expect": "chi/_examples/rest/main.go",
+    "pred": "chi/_examples/rest/main.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "chi/_examples/rest/main.go",
+      "ky/source/types/options.ts"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 65.81,
+    "total_ms": 337.52
+  },
+  {
+    "repo": "chi",
+    "language": "go",
+    "kind": "line",
+    "entity": "chi/_examples/rest/main.go::SearchArticles",
+    "expect": "149",
+    "pred": "238",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "chi/_examples/rest/main.go"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 108,
+    "prefill_ms": 63.87,
+    "total_ms": 201.92
+  },
+  {
+    "repo": "echo",
+    "language": "go",
+    "kind": "path",
+    "entity": "echo/bind.go::BindPathValues",
+    "expect": "echo/bind.go",
+    "pred": "echo/bind.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "echo/bind.go",
+      "echo/binder.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 140,
+    "prefill_ms": 67.76,
+    "total_ms": 203.2
+  },
+  {
+    "repo": "echo",
+    "language": "go",
+    "kind": "line",
+    "entity": "echo/bind.go::BindPathValues",
+    "expect": "53",
+    "pred": "177",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "echo/bind.go"
+    ],
+    "online_query_tokens": 24,
+    "injected_kb_slots": 108,
+    "prefill_ms": 64.27,
+    "total_ms": 201.17
+  },
+  {
+    "repo": "gin",
+    "language": "go",
+    "kind": "path",
+    "entity": "gin/binding/form_mapping.go::MapFormWithTag",
+    "expect": "gin/binding/form_mapping.go",
+    "pred": "gin/binding/form_mapping.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "gin/binding/form_mapping.go"
+    ],
+    "online_query_tokens": 21,
+    "injected_kb_slots": 108,
+    "prefill_ms": 65.38,
+    "total_ms": 336.06
+  },
+  {
+    "repo": "gin",
+    "language": "go",
+    "kind": "line",
+    "entity": "gin/binding/form_mapping.go::MapFormWithTag",
+    "expect": "40",
+    "pred": "153",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "gin/binding/form_mapping.go"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 63.68,
+    "total_ms": 201.04
+  },
+  {
+    "repo": "errwrap",
+    "language": "go",
+    "kind": "path",
+    "entity": "errwrap/errwrap.go::WrappedErrors",
+    "expect": "errwrap/errwrap.go",
+    "pred": "errwrap/errwrap.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "errwrap/errwrap.go",
+      "go-multierror/multierror.go"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.47,
+    "total_ms": 338.16
+  },
+  {
+    "repo": "errwrap",
+    "language": "go",
+    "kind": "line",
+    "entity": "errwrap/errwrap.go::WrappedErrors",
+    "expect": "175",
+    "pred": "117",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "errwrap/errwrap.go",
+      "go-multierror/multierror.go"
+    ],
+    "online_query_tokens": 26,
+    "injected_kb_slots": 140,
+    "prefill_ms": 68.33,
+    "total_ms": 209.09
+  },
+  {
+    "repo": "go-multierror",
+    "language": "go",
+    "kind": "path",
+    "entity": "go-multierror/multierror.go::ErrorOrNil",
+    "expect": "go-multierror/multierror.go",
+    "pred": "go-multierror/multierror.go",
+    "correct": true,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "go-multierror/multierror.go",
+      "http/src/extensions.rs"
+    ],
+    "online_query_tokens": 20,
+    "injected_kb_slots": 140,
+    "prefill_ms": 66.81,
+    "total_ms": 385.57
+  },
+  {
+    "repo": "go-multierror",
+    "language": "go",
+    "kind": "line",
+    "entity": "go-multierror/multierror.go::ErrorOrNil",
+    "expect": "31",
+    "pred": "162",
+    "correct": false,
+    "poisoned": false,
+    "target_file_retrieved": true,
+    "selected_clusters": [
+      "__preamble__",
+      "go-multierror/multierror.go"
+    ],
+    "online_query_tokens": 27,
+    "injected_kb_slots": 108,
+    "prefill_ms": 68.92,
+    "total_ms": 210.18
+  }
+]

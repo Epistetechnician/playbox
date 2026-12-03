@@ -90,6 +90,31 @@ def main() -> None:
 
     rows = []
     t0_all = time.time()
+    summary_path = outdir / "l4-v2-t4-summary.json"
+
+    def write_partial_summary() -> None:
+        grouped = {}
+        for row in rows:
+            grouped.setdefault(row["ablation"], []).append(row)
+        variance = {}
+        for name, rs in grouped.items():
+            for metric in ("B_edge", "B_plain"):
+                vals = [r[metric] for r in rs if r[metric] is not None]
+                if vals:
+                    variance.setdefault(name, {})[metric] = {"values": vals, "range": round(max(vals) - min(vals), 4), "mean": round(sum(vals) / len(vals), 4)}
+        partial = {
+            "schema": "playbox.l4_v2_t4_ablations.v1",
+            "scaling": scaling,
+            "sender": args.sender,
+            "receiver": args.receiver,
+            "rows": rows,
+            "variance": variance,
+            "gpu_wall_s": round(time.time() - t0_all, 1),
+            "gpu_hours_t4": round((time.time() - t0_all) / 3600, 4),
+            "partial": True,
+        }
+        summary_path.write_text(json.dumps(partial, indent=2) + "\n")
+
     for seed in seeds:
         for name in names:
             tag = f"{name}_s{seed}"
@@ -129,6 +154,7 @@ def main() -> None:
                 "result_file": str(out_json),
             }
             rows.append(row)
+            write_partial_summary()
             print(json.dumps({"result": row}, indent=2), flush=True)
             try:
                 ckpt.unlink()

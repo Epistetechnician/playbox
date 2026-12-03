@@ -243,6 +243,14 @@ def main() -> None:
         "started_unix": int(t0),
     }
     sk = load_or_create_signing_key(outdir / "shard_Rapid.ed25519")
+    summary_path = outdir / "atlas-code-shard-summary.json"
+
+    def write_partial_summary() -> None:
+        partial = dict(summary)
+        partial["partial"] = True
+        partial["gpu_wall_s"] = round(time.time() - t0, 2)
+        partial["gpu_hours_t4"] = round(partial["gpu_wall_s"] / 3600.0, 4)
+        summary_path.write_text(json.dumps(partial, indent=2), encoding="utf-8")
 
     with ParametricAtlasKVEngine(model_id=args.model, local_files_only=True) as engine:
         idx = HiKVPIndex.build(build.triples)
@@ -307,6 +315,7 @@ def main() -> None:
             }
             (outdir / f"details-resampler-s{slots}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
             summary["runs"].append(run)
+            write_partial_summary()
             print(json.dumps({"completed_run": run}, indent=2), flush=True)
 
             if args.include_full_context:
@@ -318,6 +327,7 @@ def main() -> None:
                 }
                 (outdir / f"details-fulltext-s{slots}.json").write_text(json.dumps(rows_f, indent=2), encoding="utf-8")
                 summary["reference_runs"].append(ref_run)
+                write_partial_summary()
                 print(json.dumps({"completed_reference_run": ref_run}, indent=2), flush=True)
 
             if args.include_avg_pool:
@@ -338,6 +348,7 @@ def main() -> None:
                 }
                 (outdir / f"details-avgpool-s{slots}.json").write_text(json.dumps(rows_p, indent=2), encoding="utf-8")
                 summary["nulls"].append(null_run)
+                write_partial_summary()
                 print(json.dumps({"completed_null_run": null_run}, indent=2), flush=True)
 
         summary["gpu_wall_s"] = round(time.time() - t0, 2)
