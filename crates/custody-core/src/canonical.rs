@@ -36,6 +36,62 @@ fn validate_json(value: &Value, depth: usize, strict: bool) -> Result<()> {
     }
 }
 
+fn python_float_json(f: f64) -> Result<Vec<u8>> {
+    if !f.is_finite() {
+        return Err(CustodyError::Malformed(
+            "non-finite numbers cannot be canonically encoded".into(),
+        ));
+    }
+    if f == 0.0 {
+        return Ok(if f.is_sign_negative() {
+            b"-0.0".to_vec()
+        } else {
+            b"0.0".to_vec()
+        });
+    }
+    let scientific = format!("{f:e}");
+    let (mantissa, exp_text) = scientific
+        .split_once('e')
+        .ok_or_else(|| CustodyError::Serialization("invalid float rendering".into()))?;
+    let exp: i32 = exp_text
+        .parse()
+        .map_err(|_| CustodyError::Serialization("invalid float exponent".into()))?;
+    let negative = mantissa.starts_with('-');
+    let mantissa = mantissa.trim_start_matches('-');
+    let digits: String = mantissa.chars().filter(|c| c.is_ascii_digit()).collect();
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    if !(-4..16).contains(&exp) {
+        out.push_str(&digits[..1]);
+        if digits.len() > 1 {
+            out.push('.');
+            out.push_str(&digits[1..]);
+        }
+        let sign = if exp < 0 { '-' } else { '+' };
+        out.push('e');
+        out.push(sign);
+        out.push_str(&format!("{:02}", exp.abs()));
+    } else if exp >= 0 {
+        let before = exp as usize + 1;
+        if digits.len() <= before {
+            out.push_str(&digits);
+            out.push_str(&"0".repeat(before - digits.len()));
+            out.push_str(".0");
+        } else {
+            out.push_str(&digits[..before]);
+            out.push('.');
+            out.push_str(&digits[before..]);
+        }
+    } else {
+        out.push_str("0.");
+        out.push_str(&"0".repeat((-exp - 1) as usize));
+        out.push_str(&digits);
+    }
+    Ok(out.into_bytes())
+}
+
 fn encode_json(value: &Value, out: &mut Vec<u8>) -> Result<()> {
     match value {
         Value::Array(items) => {
@@ -68,12 +124,12 @@ fn encode_json(value: &Value, out: &mut Vec<u8>) -> Result<()> {
             } else {
                 let raw = n.to_string();
                 if raw.contains(['.', 'e', 'E']) {
-                    let Some(f) = n.as_f64().filter(|f| f.is_finite()) else {
+                    let Some(f) = n.as_f64() else {
                         return Err(CustodyError::Malformed(
-                            "non-finite numbers cannot be canonically encoded".into(),
+                            "decimal number cannot be represented as a float".into(),
                         ));
                     };
-                    out.extend_from_slice(&serde_json::to_vec(&f)?);
+                    out.extend_from_slice(&python_float_json(f)?);
                 } else {
                     // arbitrary_precision preserves exact decimal spelling for integers beyond u64/i64.
                     out.extend_from_slice(raw.as_bytes());
@@ -262,6 +318,11 @@ mod tests {
         );
         let spelling: Value = serde_json::from_str(r#"{"n":1.50}"#).unwrap();
         assert_eq!(canonical_json_bytes(&spelling).unwrap(), br#"{"n":1.5}"#);
+        let exponent: Value = serde_json::from_str(r#"{"n":8.2e-05}"#).unwrap();
+        assert_eq!(
+            canonical_json_bytes(&exponent).unwrap(),
+            br#"{"n":8.2e-05}"#
+        );
     }
 
     #[test]
