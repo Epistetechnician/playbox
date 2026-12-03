@@ -249,8 +249,8 @@ def build_atlas_code_shard(
         train_count = 0
         train_file = ""
         train_entities: list[Triple] = []
-        if len(selected) > 1:
-            train_count, train_file, train_items, train_defs = selected[1]
+        train_files_used: list[str] = []
+        for train_count, train_file, train_items, train_defs in selected[1:]:
             local_used = set(used_train_names)
             chosen: list[Triple] = []
             for cand in sorted(train_defs, key=_candidate_rank):
@@ -262,9 +262,11 @@ def build_atlas_code_shard(
                 local_used.add(short)
                 chosen.append(cand)
             if chosen:
-                train_entities = chosen
+                train_entities.extend(chosen)
                 used_train_names.update(local_used)
                 train_triples.extend(train_items[:cluster_triple_cap])
+                train_files_used.append(train_file)
+        train_file = ",".join(train_files_used)
 
         for _, _, items, _ in selected:
             kb_triples.extend(items[:cluster_triple_cap])

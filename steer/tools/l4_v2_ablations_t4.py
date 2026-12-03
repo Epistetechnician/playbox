@@ -23,6 +23,7 @@ ABLATIONS = {
     "nll_loss": ["--loss", "nll"],
     "kw1": ["--key-weight", "1.0"],
     "edge0": ["--edge-k", "0"],
+    "no_ridge_edge0": ["--no-ridge", "--edge-k", "0"],
 }
 
 
