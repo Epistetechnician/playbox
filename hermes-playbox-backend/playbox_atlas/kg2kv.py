@@ -15,9 +15,14 @@ SKIP_DIRS = frozenset({
 })
 
 # Regex fallback for non-Python files (Rust, JS/TS, Go).
-_RUST_DEF = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(fn|struct|enum|trait|impl)\s+([A-Za-z_][A-Za-z0-9_]*)")
-_JS_DEF = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(function|class)\s+([A-Za-z_$][A-Za-z0-9_$]*)")
-_GO_DEF = re.compile(r"^\s*(func|type)\s+(?:\([^)]+\)\s*)?([A-Za-z_][A-Za-z0-9_]*)")
+_RUST_DEF = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?P<kind>fn|struct|enum|trait|impl)\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)")
+_JS_DEF = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?P<kind>function|class)\s+(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)")
+_JS_ARROW_DEF = re.compile(
+    r"^\s*(?:export\s+)?(?:default\s+)?(?:const|let|var)\s+(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)"
+    r"\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>"
+)
+_TS_TYPE_DEF = re.compile(r"^\s*(?:export\s+)?(?P<kind>interface|type|enum)\s+(?P<name>[A-Za-z_$][A-Za-z0-9_$]*)")
+_GO_DEF = re.compile(r"^\s*(?P<kind>func|type)\s+(?:\([^)]+\)\s*)?(?P<name>[A-Za-z_][A-Za-z0-9_]*)")
 
 TRUST_REPO = "repo"
 TRUST_REVIEWED = "reviewed"
@@ -178,28 +183,33 @@ def _extract_python(path: Path, rel: str, provenance: str) -> list[Triple]:
     return triples
 
 
-def _extract_regex(path: Path, rel: str, pattern: re.Pattern, provenance: str) -> list[Triple]:
+def _extract_regex(path: Path, rel: str, patterns: re.Pattern | Iterable[re.Pattern], provenance: str) -> list[Triple]:
     try:
         lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     except OSError:
         return []
+    if isinstance(patterns, re.Pattern):
+        patterns = (patterns,)
     root = _root_for(rel)
     triples: list[Triple] = []
     for lineno, line in enumerate(lines, 1):
-        m = pattern.match(line)
-        if m:
-            kind, name = m.group(1), m.group(2)
-            triples.append(Triple(
-                entity=f"{rel}::{name}",
-                relation=kind,
-                value=line.strip()[:160],
-                root_key=root,
-                inter_key=rel,
-                file=rel,
-                line=lineno,
-                provenance=provenance,
-                trust=TRUST_REPO,
-            ))
+        for pattern in patterns:
+            m = pattern.match(line)
+            if m:
+                kind = m.groupdict().get("kind") or "function"
+                name = m.group("name")
+                triples.append(Triple(
+                    entity=f"{rel}::{name}",
+                    relation=kind,
+                    value=line.strip()[:160],
+                    root_key=root,
+                    inter_key=rel,
+                    file=rel,
+                    line=lineno,
+                    provenance=provenance,
+                    trust=TRUST_REPO,
+                ))
+                break
     return triples
 
 
@@ -241,7 +251,7 @@ def build_repo_triples(
                 triples.extend(_extract_regex(fpath, rel, _RUST_DEF, provenance))
                 seen_files += 1
             elif ext in (".js", ".ts", ".jsx", ".tsx"):
-                triples.extend(_extract_regex(fpath, rel, _JS_DEF, provenance))
+                triples.extend(_extract_regex(fpath, rel, (_JS_DEF, _JS_ARROW_DEF, _TS_TYPE_DEF), provenance))
                 seen_files += 1
             elif ext == ".go":
                 triples.extend(_extract_regex(fpath, rel, _GO_DEF, provenance))

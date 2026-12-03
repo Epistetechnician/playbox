@@ -1,0 +1,349 @@
+{
+  "schema": "playbox.atlas_code_shard.v1",
+  "created_utc": "2026-12-03T17:00:00Z",
+  "selection": "57 public GitHub repositories across Rust, TypeScript, JavaScript, and Go; HEAD commits resolved and pinned on 2026-12-03",
+  "repos": [
+    {
+      "name": "log",
+      "github": "rust-lang/log",
+      "language": "rust",
+      "commit": "992cc4d999c612b30d64602d2cc7b816114bb1a0"
+    },
+    {
+      "name": "anyhow",
+      "github": "dtolnay/anyhow",
+      "language": "rust",
+      "commit": "c89c9b82b155f701a20eb4a9d3609ad09df5a62f"
+    },
+    {
+      "name": "thiserror",
+      "github": "dtolnay/thiserror",
+      "language": "rust",
+      "commit": "aa7e8161d55acd7792f4e3d1d9b1b3052134dfaf"
+    },
+    {
+      "name": "serde",
+      "github": "serde-rs/serde",
+      "language": "rust",
+      "commit": "5be4690236e16d8a16d80f76703e59091ac3be2e"
+    },
+    {
+      "name": "json",
+      "github": "serde-rs/json",
+      "language": "rust",
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8"
+    },
+    {
+      "name": "byteorder",
+      "github": "BurntSushi/byteorder",
+      "language": "rust",
+      "commit": "26fab7072f690578170fec7dc1563d8a7b0e15a6"
+    },
+    {
+      "name": "crossbeam-utils",
+      "github": "crossbeam-rs/crossbeam-utils",
+      "language": "rust",
+      "commit": "61af67077cb7763033c1e65d079b6438d96bb482"
+    },
+    {
+      "name": "rayon",
+      "github": "rayon-rs/rayon",
+      "language": "rust",
+      "commit": "599425d4a4c64714632817f48496dbc53f656a90"
+    },
+    {
+      "name": "bytes",
+      "github": "tokio-rs/bytes",
+      "language": "rust",
+      "commit": "67edc2b999d669eb4f471aff576e213dbcb58871"
+    },
+    {
+      "name": "clap",
+      "github": "clap-rs/clap",
+      "language": "rust",
+      "commit": "275db34ea9ac56b0f07bba784ab77a535bb492cc"
+    },
+    {
+      "name": "http",
+      "github": "hyperium/http",
+      "language": "rust",
+      "commit": "91b02a18413b9fe27eab7c1978953abb6445be7d"
+    },
+    {
+      "name": "tracing",
+      "github": "tokio-rs/tracing",
+      "language": "rust",
+      "commit": "8d4d4d6ceaba222a1fcf94d98f030d2970a26611"
+    },
+    {
+      "name": "bitflags",
+      "github": "bitflags/bitflags",
+      "language": "rust",
+      "commit": "8384f6f6e1fd1ab3f448ccf17d400a9e1d6a5280"
+    },
+    {
+      "name": "zod",
+      "github": "colinhacks/zod",
+      "language": "typescript",
+      "commit": "9758cb66f47e82328f80ca59974dad0707f9ed48"
+    },
+    {
+      "name": "type-fest",
+      "github": "sindresorhus/type-fest",
+      "language": "typescript",
+      "commit": "50dae0b4fd17fadf8ce5fbd5a2cea5d1f09deef6"
+    },
+    {
+      "name": "p-limit",
+      "github": "sindresorhus/p-limit",
+      "language": "typescript",
+      "commit": "a8a6fbec4e0e866d6d779b10889bb4f5567e70eb"
+    },
+    {
+      "name": "p-map",
+      "github": "sindresorhus/p-map",
+      "language": "typescript",
+      "commit": "d61b6a33cc1d5533ad5711b435959f3f78c3d2fe"
+    },
+    {
+      "name": "execa",
+      "github": "sindresorhus/execa",
+      "language": "typescript",
+      "commit": "6f856d55bd3ea8b3f240a7fc4502d2ac50697eec"
+    },
+    {
+      "name": "is",
+      "github": "sindresorhus/is",
+      "language": "typescript",
+      "commit": "e9c026c611c1160eaad50da00be4e676b626018f"
+    },
+    {
+      "name": "ky",
+      "github": "sindresorhus/ky",
+      "language": "typescript",
+      "commit": "3541888878c4d303a8bc2ad61815f4e048f55a5d"
+    },
+    {
+      "name": "axios",
+      "github": "axios/axios",
+      "language": "typescript",
+      "commit": "c3ce6ee3de8fe82bed2141f14846e2722021865a"
+    },
+    {
+      "name": "uuidjs",
+      "github": "uuidjs/uuid",
+      "language": "typescript",
+      "commit": "766d0d29c1646f37cb2261bbee723f0daf94e44a"
+    },
+    {
+      "name": "dayjs",
+      "github": "iamkun/dayjs",
+      "language": "typescript",
+      "commit": "d3e43be0489ff1d010aca42b3115b6059215ed60"
+    },
+    {
+      "name": "micromatch",
+      "github": "micromatch/micromatch",
+      "language": "typescript",
+      "commit": "8bd704ec0d9894693d35da425d827819916be920"
+    },
+    {
+      "name": "ansi-escapes",
+      "github": "sindresorhus/ansi-escapes",
+      "language": "typescript",
+      "commit": "f34704ac0413e30a7a09ffc197a87a7593bd386b"
+    },
+    {
+      "name": "ora",
+      "github": "sindresorhus/ora",
+      "language": "typescript",
+      "commit": "413994cb92cc3e895203ac02dae7aa7b75c01e76"
+    },
+    {
+      "name": "lodash",
+      "github": "lodash/lodash",
+      "language": "javascript",
+      "commit": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8"
+    },
+    {
+      "name": "underscore",
+      "github": "jashkenas/underscore",
+      "language": "javascript",
+      "commit": "5c1e5f686f8500af9c9d15614ed60289d6d35d6b"
+    },
+    {
+      "name": "async",
+      "github": "caolan/async",
+      "language": "javascript",
+      "commit": "3921e54bd0704157dbea238fdfcc0c3619abde1a"
+    },
+    {
+      "name": "debug",
+      "github": "debug-js/debug",
+      "language": "javascript",
+      "commit": "666dbc50680933bde9e7fde3a6c3241102e8f60b"
+    },
+    {
+      "name": "chalk",
+      "github": "chalk/chalk",
+      "language": "javascript",
+      "commit": "72110019e147683f60e13fa0ff5c14a0c27cd9fe"
+    },
+    {
+      "name": "node-fetch",
+      "github": "node-fetch/node-fetch",
+      "language": "javascript",
+      "commit": "8b3320d2a7c07bce4afc6b2bf6c3bbddda85b01f"
+    },
+    {
+      "name": "express",
+      "github": "expressjs/express",
+      "language": "javascript",
+      "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6"
+    },
+    {
+      "name": "koa",
+      "github": "koajs/koa",
+      "language": "javascript",
+      "commit": "2862e789fc20232aa7ee30a4c99a71862cc8f580"
+    },
+    {
+      "name": "fastify",
+      "github": "fastify/fastify",
+      "language": "javascript",
+      "commit": "a319fa2dfcfa03452a555c621afb867634946b23"
+    },
+    {
+      "name": "strip-ansi",
+      "github": "sindresorhus/strip-ansi",
+      "language": "javascript",
+      "commit": "622cca7b5dd4621cf85e5b517f396f94d8959d2e"
+    },
+    {
+      "name": "ansi-regex",
+      "github": "sindresorhus/ansi-regex",
+      "language": "javascript",
+      "commit": "7e21a3e137887b61c7f4148992c220548577ba3a"
+    },
+    {
+      "name": "is-stream",
+      "github": "sindresorhus/is-stream",
+      "language": "javascript",
+      "commit": "7a154e620ac1c4fabacf92af64d60e6083c6a8d1"
+    },
+    {
+      "name": "mimic-fn",
+      "github": "sindresorhus/mimic-fn",
+      "language": "javascript",
+      "commit": "40f105397884f8367f2d2d0dba393cd61e3ac552"
+    },
+    {
+      "name": "camelcase",
+      "github": "sindresorhus/camelcase",
+      "language": "javascript",
+      "commit": "328428291b2f5c0e41dd4a2d0e5a942eb9de3b70"
+    },
+    {
+      "name": "decamelize",
+      "github": "sindresorhus/decamelize",
+      "language": "javascript",
+      "commit": "48866469ca1793e1f163a964fc77e839f5038a3f"
+    },
+    {
+      "name": "escape-string-regexp",
+      "github": "sindresorhus/escape-string-regexp",
+      "language": "javascript",
+      "commit": "a7f7dabaf336bda98d2166848af15d9168b10bcf"
+    },
+    {
+      "name": "pify",
+      "github": "sindresorhus/pify",
+      "language": "javascript",
+      "commit": "bc5391a4c6914aadf34a2cd5da84f50ab76fe89b"
+    },
+    {
+      "name": "cobra",
+      "github": "spf13/cobra",
+      "language": "go",
+      "commit": "adbc8813901bba65827259daa8e22ff94ec1f30e"
+    },
+    {
+      "name": "pflag",
+      "github": "spf13/pflag",
+      "language": "go",
+      "commit": "45c23e5380f6004325d018c001c548012bec00aa"
+    },
+    {
+      "name": "viper",
+      "github": "spf13/viper",
+      "language": "go",
+      "commit": "528f7416c4b56a4948673984b190bf8713f0c3c4"
+    },
+    {
+      "name": "logrus",
+      "github": "sirupsen/logrus",
+      "language": "go",
+      "commit": "954b418844d9dd2b6321f3fa09f8aad97e3015de"
+    },
+    {
+      "name": "mux",
+      "github": "gorilla/mux",
+      "language": "go",
+      "commit": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265"
+    },
+    {
+      "name": "websocket",
+      "github": "gorilla/websocket",
+      "language": "go",
+      "commit": "e064f32e3674d9d79a8fd417b5bc06fa5c6cad8f"
+    },
+    {
+      "name": "testify",
+      "github": "stretchr/testify",
+      "language": "go",
+      "commit": "87a7b9d57689f6579db2da795ab8deeab29cb724"
+    },
+    {
+      "name": "errors",
+      "github": "pkg/errors",
+      "language": "go",
+      "commit": "87f8819acf6dc28bf5d3c14b334268236d686f48"
+    },
+    {
+      "name": "uuid",
+      "github": "google/uuid",
+      "language": "go",
+      "commit": "2d3c2a9cc518326daf99a383f07c4d3c44317e4d"
+    },
+    {
+      "name": "chi",
+      "github": "go-chi/chi",
+      "language": "go",
+      "commit": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d"
+    },
+    {
+      "name": "echo",
+      "github": "labstack/echo",
+      "language": "go",
+      "commit": "59aacddc4a13904b8a80a76f1ec838c495b5feca"
+    },
+    {
+      "name": "gin",
+      "github": "gin-gonic/gin",
+      "language": "go",
+      "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8"
+    },
+    {
+      "name": "errwrap",
+      "github": "hashicorp/errwrap",
+      "language": "go",
+      "commit": "5a21e58f66beb4037c69b3eb452f5f869996efd0"
+    },
+    {
+      "name": "go-multierror",
+      "github": "hashicorp/go-multierror",
+      "language": "go",
+      "commit": "1fda6a371bee4201492c5a384a44d2726751d81a"
+    }
+  ]
+}

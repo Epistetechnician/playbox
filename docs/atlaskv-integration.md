@@ -49,3 +49,25 @@ In [metered-benchmark.md](metered-benchmark.md), L2 steering vectors scored **0%
     - **Salience-gated Perceiver resampler scaling (2026-11-24, `docs/reports/playbox-atlaskv-resampler-scaling-v0.4.6.json`):** Adding a per-token content salience gate (`resamp_tok_gate`) + softened monotonic ordering prior (`log(8.0)` vs `log(64.0)`) in `playbox_atlas/parametric.py` and scaling the strictly disjoint non-Django training corpus from `48` → `160` QA pairs (`80` modules across `20` non-Django Python repos, zero-overlap asserted, `15` epochs on Apple M4 Max MPS) produced a clean Pareto scaling curve: **`S=16` (`12.04×` KV compression, `364` slots)** rose from `7 / 20 (35.0%)` → **`10 / 20 (50.0%)`** (`44.75 ms`, beating full-context stuffing's `45.0%`), while **`S=32` (`6.72×` KV compression, `652` vs `4,384` slots, `42.18 ms` prefill = `95.7×` speedup)** and **`S=64` (`3.57×` KV compression, `1,228` slots, `37.38 ms` = `108×` speedup)** both reached **`15 / 20 (75.0%)`** — within 1 query of the unpooled MPS FP16 ceiling (`16 / 20 = 80.0%`), with `4 / 4 (100%)` exact line-number recall, `0 / 20` poison leaks, and PQ shard verification (`S=32` is the Pareto knee). The 5 remaining misses on `S=32` are single-subword path slips (`mb` vs `db`, `templatetags` vs `template`).
     - **`13.10×` online context-token compression vs. Text `HiKVP`** (`23.9` vs. `313.1` online tokens) and **`184.43×` vs. full-context stuffing** (`23.9` vs. `4,407.9` tokens).
     - **`36.55×`–`70.33×` prefill speedup** (`793.99 ms` vs. `29,017.53 ms` on GCE CPU; `57.42 ms` vs. `4,038.50 ms` on MPS), with **`0` quarantined poison leaks** (`3/3` eval + `2/2` train poison triples dropped pre-encode), `pq_mldsa65_verified=true`, and **`100%` tampered `.pt` shard & adapter rejection**.
+
+## 2026-12-03 fleet W1: multi-language `AtlasCodeShard` scaling harness (T4)
+
+`tools/bench/hermes-parity/atlas_code_shard.v1.json` pins 57 public GitHub repositories (13 Rust, 13 TypeScript, 17 JavaScript, 14 Go) to exact commits. `playbox_atlas.code_shard` downloads only those pinned archives into an external cache, extracts KG2KV triples (including modern TS/JS arrow-function and type exports), selects one held-out eval file and disjoint training file(s) per repository, and emits two factual QA forms per entity: exact repo-qualified file path and exact line number. Path answers are strict full-path matches so the benchmark measures memory recall rather than prefix-stripping string edits. Train/eval file overlap is asserted empty; training examples are deterministically shuffled so capped runs retain all four languages.
+
+`tools/bench/hermes-parity/run_atlas_code_shard_eval.py` trains the salience-gated learned resampler at 32/64 slots per cluster, bakes the adapter into offline signed shards, verifies Ed25519+ML-DSA-65 manifests, rejects byte-level tampering, measures exact recall / poison leakage / HiKVP target-file retrieval / prefill latency, and reports two different compression quantities separately:
+
+* **online-token compression**: full plaintext KB tokens divided by mean online query tokens (the metric behind the earlier 184× figure);
+* **KV-slot compression**: uncompressed resident KV slots divided by compressed resident KV slots.
+
+The CUDA implementation stores encoded KV on CPU, streams benchmark clusters through compression one at a time to avoid multi-GB raw-KV residency, uses fp16 on T4, supports grouped fixed-shape batch training, and can checkpoint adapter projection activations when memory is tight. The benchmark default cap is 16 triples per file cluster; this is a shard construction parameter and is reported with every result rather than silently treated as whole-repository coverage.
+
+Example:
+
+```bash
+HF_HOME=/home/ubuntu/fleet-artifacts/hf PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+python tools/bench/hermes-parity/run_atlas_code_shard_eval.py \
+  --model Qwen/Qwen3-1.7B-Base --slots 32,64 --adapter-epochs 6 \
+  --train-entities-per-file 4 --train-batch-size 8 --include-avg-pool --include-full-context \
+  --repo-cache /home/ubuntu/fleet-artifacts/atlas-code-repos \
+  --outdir /home/ubuntu/fleet-artifacts/atlas-q17-final
+```

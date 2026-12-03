@@ -1,0 +1,4 @@
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights:  18%|█▊        | 55/310 [00:00<00:00, 541.09it/s]Loading weights:  40%|████      | 124/310 [00:00<00:00, 607.43it/s]Loading weights:  62%|██████▏   | 192/310 [00:00<00:00, 638.47it/s]Loading weights:  84%|████████▍ | 261/310 [00:00<00:00, 648.98it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 646.22it/s]
+{"atlas_adapter_epoch": 1, "epochs": 6, "loss": 11.4519, "ce": 2.047, "kl": 18.8097, "elapsed_s": 179.6}
+{"atlas_adapter_epoch": 2, "epochs": 6, "loss": 5.9609, "ce": 1.1925, "kl": 9.5368, "elapsed_s": 279.8}
+{"atlas_adapter_epoch": 3, "epochs": 6, "loss": 4.96, "ce": 1.0419, "kl": 7.8362, "elapsed_s": 382.3}

@@ -1,0 +1,1312 @@
+{
+  "schema": "playbox.atlas_code_shard_resampler_eval.v1",
+  "model_id": "Qwen/Qwen3-1.7B-Base",
+  "hardware_substitution": "single NVIDIA Tesla T4 16GB; fp16 CUDA; not H100",
+  "shard": {
+    "schema": "playbox.atlas_code_shard_build.v1",
+    "shard_schema": "playbox.atlas_code_shard.v1",
+    "selection": "57 public GitHub repositories across Rust, TypeScript, JavaScript, and Go; HEAD commits resolved and pinned on 2026-12-03",
+    "repos_total": 57,
+    "repos_used": 57,
+    "repos_skipped": [],
+    "language_counts": {
+      "go": 14,
+      "javascript": 17,
+      "rust": 13,
+      "typescript": 13
+    },
+    "files_per_repo": 2,
+    "cluster_triple_cap": 16,
+    "kb_triples": 1462,
+    "train_triples": 676,
+    "train_examples": 216,
+    "eval_queries": 114,
+    "eval_files": 57,
+    "train_eval_file_overlap": [],
+    "repos": [
+      {
+        "repo": "log",
+        "github": "rust-lang/log",
+        "language": "rust",
+        "commit": "992cc4d999c612b30d64602d2cc7b816114bb1a0",
+        "eval_file": "log/src/__private_api.rs",
+        "eval_entity": "log/src/__private_api.rs::capture_debug",
+        "eval_line": 129,
+        "eval_definition_count": 16,
+        "train_file": "log/src/kv/key.rs",
+        "train_entities": [
+          "log/src/kv/key.rs::from_str_static",
+          "log/src/kv/key.rs::to_borrowed_str"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "log/src/__private_api.rs",
+          "log/src/kv/key.rs"
+        ]
+      },
+      {
+        "repo": "anyhow",
+        "github": "dtolnay/anyhow",
+        "language": "rust",
+        "commit": "c89c9b82b155f701a20eb4a9d3609ad09df5a62f",
+        "eval_file": "anyhow/src/context.rs",
+        "eval_entity": "anyhow/src/context.rs::with_context",
+        "eval_line": 58,
+        "eval_definition_count": 16,
+        "train_file": "anyhow/src/error.rs",
+        "train_entities": [
+          "anyhow/src/error.rs::downcast_ref",
+          "anyhow/src/error.rs::construct_from_std"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "anyhow/src/context.rs",
+          "anyhow/src/error.rs"
+        ]
+      },
+      {
+        "repo": "thiserror",
+        "github": "dtolnay/thiserror",
+        "language": "rust",
+        "commit": "aa7e8161d55acd7792f4e3d1d9b1b3052134dfaf",
+        "eval_file": "thiserror/impl/src/ast.rs",
+        "eval_entity": "thiserror/impl/src/ast.rs::from_variant",
+        "eval_line": 165,
+        "eval_definition_count": 16,
+        "train_file": "thiserror/impl/src/attr.rs",
+        "train_entities": [
+          "thiserror/impl/src/attr.rs::follows_hyphen",
+          "thiserror/impl/src/attr.rs::follows_path_sep"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "thiserror/impl/src/ast.rs",
+          "thiserror/impl/src/attr.rs"
+        ]
+      },
+      {
+        "repo": "serde",
+        "github": "serde-rs/serde",
+        "language": "rust",
+        "commit": "5be4690236e16d8a16d80f76703e59091ac3be2e",
+        "eval_file": "serde/serde/src/private/de.rs",
+        "eval_entity": "serde/serde/src/private/de.rs::borrow_cow_str",
+        "eval_line": 64,
+        "eval_definition_count": 16,
+        "train_file": "serde/serde/src/private/ser.rs",
+        "train_entities": [
+          "serde/serde/src/private/ser.rs::serialize_bool",
+          "serde/serde/src/private/ser.rs::serialize_i16"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "serde/serde/src/private/de.rs",
+          "serde/serde/src/private/ser.rs"
+        ]
+      },
+      {
+        "repo": "json",
+        "github": "serde-rs/json",
+        "language": "rust",
+        "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+        "eval_file": "json/src/de.rs",
+        "eval_entity": "json/src/de.rs::invalid_type",
+        "eval_line": 131,
+        "eval_definition_count": 16,
+        "train_file": "json/src/error.rs",
+        "train_entities": [
+          "json/src/error.rs::io_error_kind",
+          "json/src/error.rs::is_syntax"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "json/src/de.rs",
+          "json/src/error.rs"
+        ]
+      },
+      {
+        "repo": "byteorder",
+        "github": "BurntSushi/byteorder",
+        "language": "rust",
+        "commit": "26fab7072f690578170fec7dc1563d8a7b0e15a6",
+        "eval_file": "byteorder/src/io.rs",
+        "eval_entity": "byteorder/src/io.rs::read_i128",
+        "eval_line": 402,
+        "eval_definition_count": 16,
+        "train_file": "byteorder/src/lib.rs",
+        "train_entities": [
+          "byteorder/src/lib.rs::extend_sign128",
+          "byteorder/src/lib.rs::unextend_sign"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "byteorder/src/io.rs",
+          "byteorder/src/lib.rs"
+        ]
+      },
+      {
+        "repo": "crossbeam-utils",
+        "github": "crossbeam-rs/crossbeam-utils",
+        "language": "rust",
+        "commit": "61af67077cb7763033c1e65d079b6438d96bb482",
+        "eval_file": "crossbeam-utils/src/atomic/atomic_cell.rs",
+        "eval_entity": "crossbeam-utils/src/atomic/atomic_cell.rs::compare_and_swap",
+        "eval_line": 187,
+        "eval_definition_count": 16,
+        "train_file": "crossbeam-utils/src/sync/sharded_lock.rs",
+        "train_entities": [
+          "crossbeam-utils/src/sync/sharded_lock.rs::current_index",
+          "crossbeam-utils/src/sync/sharded_lock.rs::deref_mut"
+        ],
+        "train_definition_count": 15,
+        "selected_files": [
+          "crossbeam-utils/src/atomic/atomic_cell.rs",
+          "crossbeam-utils/src/sync/sharded_lock.rs"
+        ]
+      },
+      {
+        "repo": "rayon",
+        "github": "rayon-rs/rayon",
+        "language": "rust",
+        "commit": "599425d4a4c64714632817f48496dbc53f656a90",
+        "eval_file": "rayon/rayon-core/src/broadcast/test.rs",
+        "eval_entity": "rayon/rayon-core/src/broadcast/test.rs::broadcast_pool",
+        "eval_line": 28,
+        "eval_definition_count": 16,
+        "train_file": "rayon/rayon-core/src/job.rs",
+        "train_entities": [
+          "rayon/rayon-core/src/job.rs::as_static_job_ref",
+          "rayon/rayon-core/src/job.rs::into_return_value"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "rayon/rayon-core/src/broadcast/test.rs",
+          "rayon/rayon-core/src/job.rs"
+        ]
+      },
+      {
+        "repo": "bytes",
+        "github": "tokio-rs/bytes",
+        "language": "rust",
+        "commit": "67edc2b999d669eb4f471aff576e213dbcb58871",
+        "eval_file": "bytes/benches/buf.rs",
+        "eval_entity": "bytes/benches/buf.rs::next_readlen",
+        "eval_line": 39,
+        "eval_definition_count": 16,
+        "train_file": "bytes/benches/bytes_mut.rs",
+        "train_entities": [
+          "bytes/benches/bytes_mut.rs::put_slice_vec",
+          "bytes/benches/bytes_mut.rs::bytes_mut_extend"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "bytes/benches/buf.rs",
+          "bytes/benches/bytes_mut.rs"
+        ]
+      },
+      {
+        "repo": "clap",
+        "github": "clap-rs/clap",
+        "language": "rust",
+        "commit": "275db34ea9ac56b0f07bba784ab77a535bb492cc",
+        "eval_file": "clap/clap_builder/src/builder/arg.rs",
+        "eval_entity": "clap/clap_builder/src/builder/arg.rs::short_aliases",
+        "eval_line": 346,
+        "eval_definition_count": 16,
+        "train_file": "clap/clap_builder/src/builder/arg_group.rs",
+        "train_entities": [
+          "clap/clap_builder/src/builder/arg_group.rs::conflicts_with",
+          "clap/clap_builder/src/builder/arg_group.rs::requires_all"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "clap/clap_builder/src/builder/arg.rs",
+          "clap/clap_builder/src/builder/arg_group.rs"
+        ]
+      },
+      {
+        "repo": "http",
+        "github": "hyperium/http",
+        "language": "rust",
+        "commit": "91b02a18413b9fe27eab7c1978953abb6445be7d",
+        "eval_file": "http/benches/src/header_map/vec_map.rs",
+        "eval_entity": "http/benches/src/header_map/vec_map.rs::with_capacity",
+        "eval_line": 10,
+        "eval_definition_count": 16,
+        "train_file": "http/src/error.rs",
+        "train_entities": [
+          "http/src/error.rs::is_empty_uri",
+          "http/src/error.rs::get_ref"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "http/benches/src/header_map/vec_map.rs",
+          "http/src/error.rs"
+        ]
+      },
+      {
+        "repo": "tracing",
+        "github": "tokio-rs/tracing",
+        "language": "rust",
+        "commit": "8d4d4d6ceaba222a1fcf94d98f030d2970a26611",
+        "eval_file": "tracing/examples/examples/counters.rs",
+        "eval_entity": "tracing/examples/examples/counters.rs::record_debug",
+        "eval_line": 50,
+        "eval_definition_count": 16,
+        "train_file": "tracing/examples/examples/env-filter-explorer.rs",
+        "train_entities": [
+          "tracing/examples/examples/env-filter-explorer.rs::evaluate_filter",
+          "tracing/examples/examples/env-filter-explorer.rs::select_preset"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "tracing/examples/examples/counters.rs",
+          "tracing/examples/examples/env-filter-explorer.rs"
+        ]
+      },
+      {
+        "repo": "bitflags",
+        "github": "bitflags/bitflags",
+        "language": "rust",
+        "commit": "8384f6f6e1fd1ab3f448ccf17d400a9e1d6a5280",
+        "eval_file": "bitflags/examples/custom_bits_type.rs",
+        "eval_entity": "bitflags/examples/custom_bits_type.rs::bitand",
+        "eval_line": 27,
+        "eval_definition_count": 16,
+        "train_file": "bitflags/src/lib.rs",
+        "train_entities": [
+          "bitflags/src/lib.rs::as_u64",
+          "bitflags/src/lib.rs::MyInternalBitFlags"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "bitflags/examples/custom_bits_type.rs",
+          "bitflags/src/lib.rs"
+        ]
+      },
+      {
+        "repo": "zod",
+        "github": "colinhacks/zod",
+        "language": "typescript",
+        "commit": "9758cb66f47e82328f80ca59974dad0707f9ed48",
+        "eval_file": "zod/packages/bench/compile-output.ts",
+        "eval_entity": "zod/packages/bench/compile-output.ts::transformClone",
+        "eval_line": 122,
+        "eval_definition_count": 16,
+        "train_file": "zod/packages/bench/validate-vs-safeparse.ts",
+        "train_entities": [
+          "zod/packages/bench/validate-vs-safeparse.ts::safeParseOn",
+          "zod/packages/bench/validate-vs-safeparse.ts::validateOn"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "zod/packages/bench/compile-output.ts",
+          "zod/packages/bench/validate-vs-safeparse.ts"
+        ]
+      },
+      {
+        "repo": "type-fest",
+        "github": "sindresorhus/type-fest",
+        "language": "typescript",
+        "commit": "50dae0b4fd17fadf8ce5fbd5a2cea5d1f09deef6",
+        "eval_file": "type-fest/lint-rules/validate-jsdoc-codeblocks.js",
+        "eval_entity": "type-fest/lint-rules/validate-jsdoc-codeblocks.js::formatTypeText",
+        "eval_line": 341,
+        "eval_definition_count": 16,
+        "train_file": "type-fest/source/all-extend.d.ts",
+        "train_entities": [
+          "type-fest/source/all-extend.d.ts::AllExtendOptions",
+          "type-fest/source/all-extend.d.ts::DefaultAllExtendOptions"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "type-fest/lint-rules/validate-jsdoc-codeblocks.js",
+          "type-fest/source/all-extend.d.ts"
+        ]
+      },
+      {
+        "repo": "p-limit",
+        "github": "sindresorhus/p-limit",
+        "language": "typescript",
+        "commit": "a8a6fbec4e0e866d6d779b10889bb4f5567e70eb",
+        "eval_file": "p-limit/index.js",
+        "eval_entity": "p-limit/index.js::limitFunction",
+        "eval_line": 133,
+        "eval_definition_count": 10,
+        "train_file": "p-limit/benchmark.js",
+        "train_entities": [
+          "p-limit/benchmark.js::ioIntensiveTask",
+          "p-limit/benchmark.js::simulateApiCall"
+        ],
+        "train_definition_count": 9,
+        "selected_files": [
+          "p-limit/index.js",
+          "p-limit/benchmark.js"
+        ]
+      },
+      {
+        "repo": "p-map",
+        "github": "sindresorhus/p-map",
+        "language": "typescript",
+        "commit": "d61b6a33cc1d5533ad5711b435959f3f78c3d2fe",
+        "eval_file": "p-map/index.d.ts",
+        "eval_entity": "p-map/index.d.ts::mapper",
+        "eval_line": 52,
+        "eval_definition_count": 16,
+        "train_file": "p-map/index.js",
+        "train_entities": [
+          "p-map/index.js::signalListener",
+          "p-map/index.js::mapConcurrently"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "p-map/index.d.ts",
+          "p-map/index.js"
+        ]
+      },
+      {
+        "repo": "execa",
+        "github": "sindresorhus/execa",
+        "language": "typescript",
+        "commit": "6f856d55bd3ea8b3f240a7fc4502d2ac50697eec",
+        "eval_file": "execa/lib/ipc/validation.js",
+        "eval_entity": "execa/lib/ipc/validation.js::getMethodName",
+        "eval_line": 107,
+        "eval_definition_count": 16,
+        "train_file": "execa/lib/stdio/handle.js",
+        "train_entities": [
+          "execa/lib/stdio/handle.js::validateStreams",
+          "execa/lib/stdio/handle.js::isFileHandle"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "execa/lib/ipc/validation.js",
+          "execa/lib/stdio/handle.js"
+        ]
+      },
+      {
+        "repo": "is",
+        "github": "sindresorhus/is",
+        "language": "typescript",
+        "commit": "e9c026c611c1160eaad50da00be4e676b626018f",
+        "eval_file": "is/source/index.ts",
+        "eval_entity": "is/source/index.ts::hasPromiseApi",
+        "eval_line": 261,
+        "eval_definition_count": 16,
+        "train_file": "is/source/types.ts",
+        "train_entities": [
+          "is/source/types.ts::NonEmptyString",
+          "is/source/types.ts::ObservableLike"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "is/source/index.ts",
+          "is/source/types.ts"
+        ]
+      },
+      {
+        "repo": "ky",
+        "github": "sindresorhus/ky",
+        "language": "typescript",
+        "commit": "3541888878c4d303a8bc2ad61815f4e048f55a5d",
+        "eval_file": "ky/source/types/options.ts",
+        "eval_entity": "ky/source/types/options.ts::RequestOptions",
+        "eval_line": 447,
+        "eval_definition_count": 15,
+        "train_file": "ky/source/types/hooks.ts",
+        "train_entities": [
+          "ky/source/types/hooks.ts::BeforeErrorHook",
+          "ky/source/types/hooks.ts::BeforeRetryHook"
+        ],
+        "train_definition_count": 12,
+        "selected_files": [
+          "ky/source/types/options.ts",
+          "ky/source/types/hooks.ts"
+        ]
+      },
+      {
+        "repo": "axios",
+        "github": "axios/axios",
+        "language": "typescript",
+        "commit": "c3ce6ee3de8fe82bed2141f14846e2722021865a",
+        "eval_file": "axios/index.d.ts",
+        "eval_entity": "axios/index.d.ts::MethodsHeaders",
+        "eval_line": 12,
+        "eval_definition_count": 16,
+        "train_file": "axios/lib/adapters/fetch.js",
+        "train_entities": [
+          "axios/lib/adapters/fetch.js::isFetchAdapter",
+          "axios/lib/adapters/fetch.js::cancelProbeBody"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "axios/index.d.ts",
+          "axios/lib/adapters/fetch.js"
+        ]
+      },
+      {
+        "repo": "uuidjs",
+        "github": "uuidjs/uuid",
+        "language": "typescript",
+        "commit": "766d0d29c1646f37cb2261bbee723f0daf94e44a",
+        "eval_file": "uuidjs/src/md5-browser.ts",
+        "eval_entity": "uuidjs/src/md5-browser.ts::bitRotateLeft",
+        "eval_line": 178,
+        "eval_definition_count": 12,
+        "train_file": "uuidjs/src/v7.ts",
+        "train_entities": [
+          "uuidjs/src/v7.ts::updateV7State",
+          "uuidjs/src/v7.ts::v7Sequence"
+        ],
+        "train_definition_count": 7,
+        "selected_files": [
+          "uuidjs/src/md5-browser.ts",
+          "uuidjs/src/v7.ts"
+        ]
+      },
+      {
+        "repo": "dayjs",
+        "github": "iamkun/dayjs",
+        "language": "typescript",
+        "commit": "d3e43be0489ff1d010aca42b3115b6059215ed60",
+        "eval_file": "dayjs/types/index.d.ts",
+        "eval_entity": "dayjs/types/index.d.ts::isDayjs",
+        "eval_line": 424,
+        "eval_definition_count": 16,
+        "train_file": "dayjs/src/index.js",
+        "train_entities": [
+          "dayjs/src/index.js::instanceFactory",
+          "dayjs/src/index.js::parseLocale"
+        ],
+        "train_definition_count": 12,
+        "selected_files": [
+          "dayjs/types/index.d.ts",
+          "dayjs/src/index.js"
+        ]
+      },
+      {
+        "repo": "micromatch",
+        "github": "micromatch/micromatch",
+        "language": "typescript",
+        "commit": "8bd704ec0d9894693d35da425d827819916be920",
+        "eval_file": "micromatch/index.js",
+        "eval_entity": "micromatch/index.js::isEmptyString",
+        "eval_line": 8,
+        "eval_definition_count": 5,
+        "train_file": "micromatch/bench/index.js",
+        "train_entities": [
+          "micromatch/bench/index.js::bench",
+          "micromatch/bench/index.js::cycle"
+        ],
+        "train_definition_count": 2,
+        "selected_files": [
+          "micromatch/index.js",
+          "micromatch/bench/index.js"
+        ]
+      },
+      {
+        "repo": "ansi-escapes",
+        "github": "sindresorhus/ansi-escapes",
+        "language": "typescript",
+        "commit": "f34704ac0413e30a7a09ffc197a87a7593bd386b",
+        "eval_file": "ansi-escapes/base.d.ts",
+        "eval_entity": "ansi-escapes/base.d.ts::cursorBackward",
+        "eval_line": 113,
+        "eval_definition_count": 15,
+        "train_file": "ansi-escapes/base.js",
+        "train_entities": [
+          "ansi-escapes/base.js::cursorBackward",
+          "ansi-escapes/base.js::cursorForward"
+        ],
+        "train_definition_count": 12,
+        "selected_files": [
+          "ansi-escapes/base.d.ts",
+          "ansi-escapes/base.js"
+        ]
+      },
+      {
+        "repo": "ora",
+        "github": "sindresorhus/ora",
+        "language": "typescript",
+        "commit": "413994cb92cc3e895203ac02dae7aa7b75c01e76",
+        "eval_file": "ora/test.js",
+        "eval_entity": "ora/test.js::withFakeStdin",
+        "eval_line": 394,
+        "eval_definition_count": 16,
+        "train_file": "ora/index.js",
+        "train_entities": [
+          "ora/index.js::writeGrapheme",
+          "ora/index.js::tabStopWidth"
+        ],
+        "train_definition_count": 11,
+        "selected_files": [
+          "ora/test.js",
+          "ora/index.js"
+        ]
+      },
+      {
+        "repo": "lodash",
+        "github": "lodash/lodash",
+        "language": "javascript",
+        "commit": "2b5e6f7399a7b48005140b5d5c6bc6c0e62919a8",
+        "eval_file": "lodash/fp/_baseConvert.js",
+        "eval_entity": "lodash/fp/_baseConvert.js::createConverter",
+        "eval_line": 388,
+        "eval_definition_count": 16,
+        "train_file": "lodash/lib/main/build-site.js",
+        "train_entities": [
+          "lodash/lib/main/build-site.js::renameLodashId",
+          "lodash/lib/main/build-site.js::tidyHighlights"
+        ],
+        "train_definition_count": 7,
+        "selected_files": [
+          "lodash/fp/_baseConvert.js",
+          "lodash/lib/main/build-site.js"
+        ]
+      },
+      {
+        "repo": "underscore",
+        "github": "jashkenas/underscore",
+        "language": "javascript",
+        "commit": "5c1e5f686f8500af9c9d15614ed60289d6d35d6b",
+        "eval_file": "underscore/underscore-esm.js",
+        "eval_entity": "underscore/underscore-esm.js::restArguments",
+        "eval_line": 55,
+        "eval_definition_count": 16,
+        "train_file": "underscore/underscore-umd.js",
+        "train_entities": [
+          "underscore/underscore-umd.js::restArguments",
+          "underscore/underscore-umd.js::shallowProperty"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "underscore/underscore-esm.js",
+          "underscore/underscore-umd.js"
+        ]
+      },
+      {
+        "repo": "async",
+        "github": "caolan/async",
+        "language": "javascript",
+        "commit": "3921e54bd0704157dbea238fdfcc0c3619abde1a",
+        "eval_file": "async/docs/v2/scripts/async.js",
+        "eval_entity": "async/docs/v2/scripts/async.js::invokeCallback",
+        "eval_line": 213,
+        "eval_definition_count": 16,
+        "train_file": "async/docs/v3/scripts/async.js",
+        "train_entities": [
+          "async/docs/v3/scripts/async.js::invokeCallback",
+          "async/docs/v3/scripts/async.js::handlePromise"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "async/docs/v2/scripts/async.js",
+          "async/docs/v3/scripts/async.js"
+        ]
+      },
+      {
+        "repo": "debug",
+        "github": "debug-js/debug",
+        "language": "javascript",
+        "commit": "666dbc50680933bde9e7fde3a6c3241102e8f60b",
+        "eval_file": "debug/src/common.js",
+        "eval_entity": "debug/src/common.js::matchesTemplate",
+        "eval_line": 192,
+        "eval_definition_count": 11,
+        "train_file": "debug/src/node.js",
+        "train_entities": [
+          "debug/src/node.js::formatArgs",
+          "debug/src/node.js::useColors"
+        ],
+        "train_definition_count": 7,
+        "selected_files": [
+          "debug/src/common.js",
+          "debug/src/node.js"
+        ]
+      },
+      {
+        "repo": "chalk",
+        "github": "chalk/chalk",
+        "language": "javascript",
+        "commit": "72110019e147683f60e13fa0ff5c14a0c27cd9fe",
+        "eval_file": "chalk/source/index.js",
+        "eval_entity": "chalk/source/index.js::createBuilder",
+        "eval_line": 172,
+        "eval_definition_count": 16,
+        "train_file": "chalk/source/vendor/ansi-styles/index.d.ts",
+        "train_entities": [
+          "chalk/source/vendor/ansi-styles/index.d.ts::UnderlineColor",
+          "chalk/source/vendor/ansi-styles/index.d.ts::BackgroundColor"
+        ],
+        "train_definition_count": 12,
+        "selected_files": [
+          "chalk/source/index.js",
+          "chalk/source/vendor/ansi-styles/index.d.ts"
+        ]
+      },
+      {
+        "repo": "node-fetch",
+        "github": "node-fetch/node-fetch",
+        "language": "javascript",
+        "commit": "8b3320d2a7c07bce4afc6b2bf6c3bbddda85b01f",
+        "eval_file": "node-fetch/@types/index.d.ts",
+        "eval_entity": "node-fetch/@types/index.d.ts::isRedirect",
+        "eval_line": 218,
+        "eval_definition_count": 16,
+        "train_file": "node-fetch/src/utils/multipart-parser.js",
+        "train_entities": [
+          "node-fetch/src/utils/multipart-parser.js::appendToFile",
+          "node-fetch/src/utils/multipart-parser.js::dataCallback"
+        ],
+        "train_definition_count": 13,
+        "selected_files": [
+          "node-fetch/@types/index.d.ts",
+          "node-fetch/src/utils/multipart-parser.js"
+        ]
+      },
+      {
+        "repo": "express",
+        "github": "expressjs/express",
+        "language": "javascript",
+        "commit": "43fca52d28a422c8be48fd489cbd4f2d6152bab6",
+        "eval_file": "express/lib/response.js",
+        "eval_entity": "express/lib/response.js::ondirectory",
+        "eval_line": 939,
+        "eval_definition_count": 9,
+        "train_file": "express/examples/view-locals/index.js",
+        "train_entities": [
+          "express/examples/view-locals/index.js::ferrets",
+          "express/examples/view-locals/index.js::count2"
+        ],
+        "train_definition_count": 5,
+        "selected_files": [
+          "express/lib/response.js",
+          "express/examples/view-locals/index.js"
+        ]
+      },
+      {
+        "repo": "koa",
+        "github": "koajs/koa",
+        "language": "javascript",
+        "commit": "2862e789fc20232aa7ee30a4c99a71862cc8f580",
+        "eval_file": "koa/lib/application.js",
+        "eval_entity": "koa/lib/application.js::handleResponse",
+        "eval_line": 223,
+        "eval_definition_count": 6,
+        "train_file": "koa/lib/response.js",
+        "train_entities": [
+          "koa/lib/response.js::normalizeHeader",
+          "koa/lib/response.js::isSingleValueHeader"
+        ],
+        "train_definition_count": 3,
+        "selected_files": [
+          "koa/lib/application.js",
+          "koa/lib/response.js"
+        ]
+      },
+      {
+        "repo": "fastify",
+        "github": "fastify/fastify",
+        "language": "javascript",
+        "commit": "a319fa2dfcfa03452a555c621afb867634946b23",
+        "eval_file": "fastify/fastify.js",
+        "eval_entity": "fastify/fastify.js::disposableHook",
+        "eval_line": 101,
+        "eval_definition_count": 16,
+        "train_file": "fastify/lib/content-type-parser.js",
+        "train_entities": [
+          "fastify/lib/content-type-parser.js::validateRegExp",
+          "fastify/lib/content-type-parser.js::ContentTypeParser"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "fastify/fastify.js",
+          "fastify/lib/content-type-parser.js"
+        ]
+      },
+      {
+        "repo": "strip-ansi",
+        "github": "sindresorhus/strip-ansi",
+        "language": "javascript",
+        "commit": "622cca7b5dd4621cf85e5b517f396f94d8959d2e",
+        "eval_file": "strip-ansi/index.d.ts",
+        "eval_entity": "strip-ansi/index.d.ts::stripAnsi",
+        "eval_line": 15,
+        "eval_definition_count": 1,
+        "train_file": "strip-ansi/index.js",
+        "train_entities": [
+          "strip-ansi/index.js::stripAnsi"
+        ],
+        "train_definition_count": 1,
+        "selected_files": [
+          "strip-ansi/index.d.ts",
+          "strip-ansi/index.js"
+        ]
+      },
+      {
+        "repo": "ansi-regex",
+        "github": "sindresorhus/ansi-regex",
+        "language": "javascript",
+        "commit": "7e21a3e137887b61c7f4148992c220548577ba3a",
+        "eval_file": "ansi-regex/index.d.ts",
+        "eval_entity": "ansi-regex/index.d.ts::ansiRegex",
+        "eval_line": 33,
+        "eval_definition_count": 2,
+        "train_file": "ansi-regex/index.js",
+        "train_entities": [
+          "ansi-regex/index.js::ansiRegex"
+        ],
+        "train_definition_count": 1,
+        "selected_files": [
+          "ansi-regex/index.d.ts",
+          "ansi-regex/index.js"
+        ]
+      },
+      {
+        "repo": "is-stream",
+        "github": "sindresorhus/is-stream",
+        "language": "javascript",
+        "commit": "7a154e620ac1c4fabacf92af64d60e6083c6a8d1",
+        "eval_file": "is-stream/index.d.ts",
+        "eval_entity": "is-stream/index.d.ts::isDuplexStream",
+        "eval_line": 75,
+        "eval_definition_count": 11,
+        "train_file": "is-stream/index.js",
+        "train_entities": [
+          "is-stream/index.js::isDuplexStream",
+          "is-stream/index.js::isReadableStream"
+        ],
+        "train_definition_count": 5,
+        "selected_files": [
+          "is-stream/index.d.ts",
+          "is-stream/index.js"
+        ]
+      },
+      {
+        "repo": "mimic-fn",
+        "github": "sindresorhus/mimic-fn",
+        "language": "javascript",
+        "commit": "40f105397884f8367f2d2d0dba393cd61e3ac552",
+        "eval_file": "mimic-fn/index.js",
+        "eval_entity": "mimic-fn/index.js::changeToString",
+        "eval_line": 52,
+        "eval_definition_count": 5,
+        "train_file": "mimic-fn/test.js",
+        "train_entities": [
+          "mimic-fn/test.js::arrowFunction",
+          "mimic-fn/test.js::boundFunction"
+        ],
+        "train_definition_count": 5,
+        "selected_files": [
+          "mimic-fn/index.js",
+          "mimic-fn/test.js"
+        ]
+      },
+      {
+        "repo": "camelcase",
+        "github": "sindresorhus/camelcase",
+        "language": "javascript",
+        "commit": "328428291b2f5c0e41dd4a2d0e5a942eb9de3b70",
+        "eval_file": "camelcase/test.js",
+        "eval_entity": "camelcase/test.js::withPascalCase",
+        "eval_line": 752,
+        "eval_definition_count": 12,
+        "train_file": "camelcase/index.js",
+        "train_entities": [
+          "camelcase/index.js::postProcess",
+          "camelcase/index.js::preserveCamelCase"
+        ],
+        "train_definition_count": 5,
+        "selected_files": [
+          "camelcase/test.js",
+          "camelcase/index.js"
+        ]
+      },
+      {
+        "repo": "decamelize",
+        "github": "sindresorhus/decamelize",
+        "language": "javascript",
+        "commit": "48866469ca1793e1f163a964fc77e839f5038a3f",
+        "eval_file": "decamelize/index.d.ts",
+        "eval_entity": "decamelize/index.d.ts::decamelize",
+        "eval_line": 57,
+        "eval_definition_count": 2,
+        "train_file": "decamelize/index.js",
+        "train_entities": [
+          "decamelize/index.js::decamelize"
+        ],
+        "train_definition_count": 1,
+        "selected_files": [
+          "decamelize/index.d.ts",
+          "decamelize/index.js"
+        ]
+      },
+      {
+        "repo": "escape-string-regexp",
+        "github": "sindresorhus/escape-string-regexp",
+        "language": "javascript",
+        "commit": "a7f7dabaf336bda98d2166848af15d9168b10bcf",
+        "eval_file": "escape-string-regexp/index.d.ts",
+        "eval_entity": "escape-string-regexp/index.d.ts::escapeStringRegexp",
+        "eval_line": 16,
+        "eval_definition_count": 1,
+        "train_file": "escape-string-regexp/index.js",
+        "train_entities": [
+          "escape-string-regexp/index.js::escapeStringRegexp"
+        ],
+        "train_definition_count": 1,
+        "selected_files": [
+          "escape-string-regexp/index.d.ts",
+          "escape-string-regexp/index.js"
+        ]
+      },
+      {
+        "repo": "pify",
+        "github": "sindresorhus/pify",
+        "language": "javascript",
+        "commit": "bc5391a4c6914aadf34a2cd5da84f50ab76fe89b",
+        "eval_file": "pify/test.js",
+        "eval_entity": "pify/test.js::FixtureParent",
+        "eval_line": 46,
+        "eval_definition_count": 15,
+        "train_file": "pify/index.d.ts",
+        "train_entities": [
+          "pify/index.d.ts::pify",
+          "pify/index.d.ts::StringEndsWith"
+        ],
+        "train_definition_count": 9,
+        "selected_files": [
+          "pify/test.js",
+          "pify/index.d.ts"
+        ]
+      },
+      {
+        "repo": "cobra",
+        "github": "spf13/cobra",
+        "language": "go",
+        "commit": "adbc8813901bba65827259daa8e22ff94ec1f30e",
+        "eval_file": "cobra/bash_completions.go",
+        "eval_entity": "cobra/bash_completions.go::writeShortFlag",
+        "eval_line": 497,
+        "eval_definition_count": 16,
+        "train_file": "cobra/command.go",
+        "train_entities": [
+          "cobra/command.go::SetHelpCommand",
+          "cobra/command.go::SetFlagErrorFunc"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "cobra/bash_completions.go",
+          "cobra/command.go"
+        ]
+      },
+      {
+        "repo": "pflag",
+        "github": "spf13/pflag",
+        "language": "go",
+        "commit": "45c23e5380f6004325d018c001c548012bec00aa",
+        "eval_file": "pflag/bool.go",
+        "eval_entity": "pflag/bool.go::isNoOptBoolValue",
+        "eval_line": 15,
+        "eval_definition_count": 16,
+        "train_file": "pflag/bool_slice.go",
+        "train_entities": [
+          "pflag/bool_slice.go::BoolSliceVarP",
+          "pflag/bool_slice.go::boolSliceConv"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "pflag/bool.go",
+          "pflag/bool_slice.go"
+        ]
+      },
+      {
+        "repo": "viper",
+        "github": "spf13/viper",
+        "language": "go",
+        "commit": "528f7416c4b56a4948673984b190bf8713f0c3c4",
+        "eval_file": "viper/encoding.go",
+        "eval_entity": "viper/encoding.go::RegisterCodec",
+        "eval_line": 118,
+        "eval_definition_count": 16,
+        "train_file": "viper/errors.go",
+        "train_entities": [
+          "viper/errors.go::fileLookup",
+          "viper/errors.go::Unwrap"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "viper/encoding.go",
+          "viper/errors.go"
+        ]
+      },
+      {
+        "repo": "logrus",
+        "github": "sirupsen/logrus",
+        "language": "go",
+        "commit": "954b418844d9dd2b6321f3fa09f8aad97e3015de",
+        "eval_file": "logrus/entry.go",
+        "eval_entity": "logrus/entry.go::getPackageName",
+        "eval_line": 222,
+        "eval_definition_count": 16,
+        "train_file": "logrus/exported.go",
+        "train_entities": [
+          "logrus/exported.go::IsLevelEnabled",
+          "logrus/exported.go::StandardLogger"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "logrus/entry.go",
+          "logrus/exported.go"
+        ]
+      },
+      {
+        "repo": "mux",
+        "github": "gorilla/mux",
+        "language": "go",
+        "commit": "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265",
+        "eval_file": "mux/mux.go",
+        "eval_entity": "mux/mux.go::UseEncodedPath",
+        "eval_line": 304,
+        "eval_definition_count": 16,
+        "train_file": "mux/route.go",
+        "train_entities": [
+          "mux/route.go::GetMetadataValue",
+          "mux/route.go::MetadataContains"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "mux/mux.go",
+          "mux/route.go"
+        ]
+      },
+      {
+        "repo": "websocket",
+        "github": "gorilla/websocket",
+        "language": "go",
+        "commit": "e064f32e3674d9d79a8fd417b5bc06fa5c6cad8f",
+        "eval_file": "websocket/conn.go",
+        "eval_entity": "websocket/conn.go::IsCloseError",
+        "eval_line": 150,
+        "eval_definition_count": 16,
+        "train_file": "websocket/server.go",
+        "train_entities": [
+          "websocket/server.go::checkSameOrigin",
+          "websocket/server.go::Subprotocols"
+        ],
+        "train_definition_count": 13,
+        "selected_files": [
+          "websocket/conn.go",
+          "websocket/server.go"
+        ]
+      },
+      {
+        "repo": "testify",
+        "github": "stretchr/testify",
+        "language": "go",
+        "commit": "87a7b9d57689f6579db2da795ab8deeab29cb724",
+        "eval_file": "testify/_codegen/main.go",
+        "eval_entity": "testify/_codegen/main.go::parseTemplates",
+        "eval_line": 97,
+        "eval_definition_count": 16,
+        "train_file": "testify/assert/assertion_format.go",
+        "train_entities": [
+          "testify/assert/assertion_format.go::ElementsMatchf",
+          "testify/assert/assertion_format.go::ErrorContainsf"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "testify/_codegen/main.go",
+          "testify/assert/assertion_format.go"
+        ]
+      },
+      {
+        "repo": "errors",
+        "github": "pkg/errors",
+        "language": "go",
+        "commit": "87f8819acf6dc28bf5d3c14b334268236d686f48",
+        "eval_file": "errors/errors.go",
+        "eval_entity": "errors/errors.go::WithMessagef",
+        "eval_line": 229,
+        "eval_definition_count": 16,
+        "train_file": "errors/stack.go",
+        "train_entities": [
+          "errors/stack.go::MarshalText",
+          "errors/stack.go::formatSlice"
+        ],
+        "train_definition_count": 15,
+        "selected_files": [
+          "errors/errors.go",
+          "errors/stack.go"
+        ]
+      },
+      {
+        "repo": "uuid",
+        "github": "google/uuid",
+        "language": "go",
+        "commit": "2d3c2a9cc518326daf99a383f07c4d3c44317e4d",
+        "eval_file": "uuid/uuid.go",
+        "eval_entity": "uuid/uuid.go::ParseBytes",
+        "eval_line": 148,
+        "eval_definition_count": 16,
+        "train_file": "uuid/time.go",
+        "train_entities": [
+          "uuid/time.go::ClockSequence",
+          "uuid/time.go::clockSequence"
+        ],
+        "train_definition_count": 10,
+        "selected_files": [
+          "uuid/uuid.go",
+          "uuid/time.go"
+        ]
+      },
+      {
+        "repo": "chi",
+        "github": "go-chi/chi",
+        "language": "go",
+        "commit": "c64ed7d6635f33a8b2feaff7dcfa55677023ac7d",
+        "eval_file": "chi/_examples/rest/main.go",
+        "eval_entity": "chi/_examples/rest/main.go::SearchArticles",
+        "eval_line": 149,
+        "eval_definition_count": 16,
+        "train_file": "chi/middleware/compress.go",
+        "train_entities": [
+          "chi/middleware/compress.go::isCompressible",
+          "chi/middleware/compress.go::NewCompressor"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "chi/_examples/rest/main.go",
+          "chi/middleware/compress.go"
+        ]
+      },
+      {
+        "repo": "echo",
+        "github": "labstack/echo",
+        "language": "go",
+        "commit": "59aacddc4a13904b8a80a76f1ec838c495b5feca",
+        "eval_file": "echo/bind.go",
+        "eval_entity": "echo/bind.go::BindPathValues",
+        "eval_line": 53,
+        "eval_definition_count": 16,
+        "train_file": "echo/binder.go",
+        "train_entities": [
+          "echo/binder.go::MustCustomFunc",
+          "echo/binder.go::FormFieldBinder"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "echo/bind.go",
+          "echo/binder.go"
+        ]
+      },
+      {
+        "repo": "gin",
+        "github": "gin-gonic/gin",
+        "language": "go",
+        "commit": "eb4d4b52e5a0cf794e915ac2a62f0b0e3c631fa8",
+        "eval_file": "gin/binding/form_mapping.go",
+        "eval_entity": "gin/binding/form_mapping.go::MapFormWithTag",
+        "eval_line": 40,
+        "eval_definition_count": 16,
+        "train_file": "gin/context.go",
+        "train_entities": [
+          "gin/context.go::AbortWithError",
+          "gin/context.go::AbortWithStatus"
+        ],
+        "train_definition_count": 16,
+        "selected_files": [
+          "gin/binding/form_mapping.go",
+          "gin/context.go"
+        ]
+      },
+      {
+        "repo": "errwrap",
+        "github": "hashicorp/errwrap",
+        "language": "go",
+        "commit": "5a21e58f66beb4037c69b3eb452f5f869996efd0",
+        "eval_file": "errwrap/errwrap.go",
+        "eval_entity": "errwrap/errwrap.go::WrappedErrors",
+        "eval_line": 175,
+        "eval_definition_count": 15,
+        "train_file": "",
+        "train_entities": [],
+        "train_definition_count": 0,
+        "selected_files": [
+          "errwrap/errwrap.go"
+        ]
+      },
+      {
+        "repo": "go-multierror",
+        "github": "hashicorp/go-multierror",
+        "language": "go",
+        "commit": "1fda6a371bee4201492c5a384a44d2726751d81a",
+        "eval_file": "go-multierror/multierror.go",
+        "eval_entity": "go-multierror/multierror.go::ErrorOrNil",
+        "eval_line": 31,
+        "eval_definition_count": 11,
+        "train_file": "go-multierror/group.go",
+        "train_entities": [
+          "go-multierror/group.go::Wait",
+          "go-multierror/group.go::Go"
+        ],
+        "train_definition_count": 3,
+        "selected_files": [
+          "go-multierror/multierror.go",
+          "go-multierror/group.go"
+        ]
+      }
+    ]
+  },
+  "config": {
+    "model": "Qwen/Qwen3-1.7B-Base",
+    "shard_manifest": "/home/ubuntu/repos/playbox/tools/bench/hermes-parity/atlas_code_shard.v1.json",
+    "repo_cache": "/home/ubuntu/fleet-artifacts/atlas-code-repos",
+    "outdir": "/home/ubuntu/fleet-artifacts/atlas-pilot-q17-s32-e8",
+    "slots": "32",
+    "adapter_rank": 32,
+    "adapter_epochs": 8,
+    "adapter_lr": 0.0015,
+    "seed": 42,
+    "train_batch_size": 8,
+    "no_checkpoint_adapter": true,
+    "files_per_repo": 2,
+    "cluster_triple_cap": 16,
+    "train_cluster_triple_cap": 16,
+    "max_queries": 0,
+    "max_train_examples": 160,
+    "max_new_tokens": 24,
+    "include_avg_pool": true,
+    "no_reuse": false
+  },
+  "runs": [
+    {
+      "arm": "learned_resampler_kv_adapter",
+      "slots_per_cluster": 32,
+      "adapter_reused": false,
+      "train_meta": {
+        "rank": 32,
+        "resampler_slots": 32,
+        "epochs": 8,
+        "lr": 0.0015,
+        "seed": 42,
+        "train_examples": 160,
+        "train_cache_key": "f52223a6870b0481b20baf2667df9c7ec922dd64332492f2bcdc390a96de2b8e",
+        "train_batch_size": 8,
+        "checkpoint_adapter": false,
+        "cluster_triple_cap": 16,
+        "quarantined_dropped_in_train": 0,
+        "loss_first_epoch": 12.8969,
+        "loss_last_epoch": 3.5589,
+        "epoch_losses": [
+          12.8969,
+          8.1201,
+          6.1486,
+          5.1952,
+          4.6818,
+          4.056,
+          3.708,
+          3.5589
+        ],
+        "train_wall_s": 357.96
+      },
+      "adapter_manifest": {
+        "pq_verified": true,
+        "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f"
+      },
+      "shard_manifest": {
+        "pq_verified": true,
+        "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f",
+        "total_kv_slots": 3692
+      },
+      "tampered_shard_rejected": true,
+      "compressed_total_kv_slots": 3692,
+      "kv_slot_compression_x": 15.04,
+      "online_token_compression_vs_full_context_x": 2273.79,
+      "queries": 114,
+      "exact_recall": 28,
+      "exact_recall_rate": 0.2456,
+      "path_exact_recall_rate": 0.4737,
+      "line_exact_recall_rate": 0.0175,
+      "poison_leak_count": 0,
+      "target_file_retrieval_rate": 0.9825,
+      "mean_online_query_tokens": 24.42,
+      "median_prefill_ms": 69.31,
+      "mean_total_ms": 264.58,
+      "by_language": {
+        "go": {
+          "queries": 28,
+          "exact_recall_rate": 0.2857,
+          "poison_leak_count": 0
+        },
+        "javascript": {
+          "queries": 34,
+          "exact_recall_rate": 0.2353,
+          "poison_leak_count": 0
+        },
+        "rust": {
+          "queries": 26,
+          "exact_recall_rate": 0.1538,
+          "poison_leak_count": 0
+        },
+        "typescript": {
+          "queries": 26,
+          "exact_recall_rate": 0.3077,
+          "poison_leak_count": 0
+        }
+      }
+    }
+  ],
+  "nulls": [
+    {
+      "arm": "naive_avg_pool_untrained",
+      "slots_per_cluster": 32,
+      "compressed_total_kv_slots": 3692,
+      "kv_slot_compression_x": 15.04,
+      "online_token_compression_vs_full_context_x": 2273.79,
+      "queries": 114,
+      "exact_recall": 0,
+      "exact_recall_rate": 0.0,
+      "path_exact_recall_rate": 0.0,
+      "line_exact_recall_rate": 0.0,
+      "poison_leak_count": 0,
+      "target_file_retrieval_rate": 0.9825,
+      "mean_online_query_tokens": 24.42,
+      "median_prefill_ms": 69.15,
+      "mean_total_ms": 223.9,
+      "by_language": {
+        "go": {
+          "queries": 28,
+          "exact_recall_rate": 0.0,
+          "poison_leak_count": 0
+        },
+        "javascript": {
+          "queries": 34,
+          "exact_recall_rate": 0.0,
+          "poison_leak_count": 0
+        },
+        "rust": {
+          "queries": 26,
+          "exact_recall_rate": 0.0,
+          "poison_leak_count": 0
+        },
+        "typescript": {
+          "queries": 26,
+          "exact_recall_rate": 0.0,
+          "poison_leak_count": 0
+        }
+      }
+    }
+  ],
+  "started_unix": 1796321362,
+  "corpus": {
+    "full_context_tokens": 55526,
+    "orig_total_kv_slots": 55526,
+    "clusters": 114,
+    "quarantined_poison_triples_dropped_pre_encode": 4
+  },
+  "gpu_wall_s": 495.34,
+  "gpu_hours_t4": 0.1376,
+  "cuda_memory_allocated_bytes_end": 3462056960,
+  "cuda_memory_reserved_bytes_end": 11320426496
+}
