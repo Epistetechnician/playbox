@@ -9,6 +9,9 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 
 ## [Unreleased]
 
+### Added
+- Multi-language pinned-commit `AtlasCodeShard` scaling harness (57 Rust/TypeScript/JavaScript/Go repositories) with CUDA/T4 learned-resampler evaluation, strict train/eval file disjointness, PQ-signed shard/adapter verification, explicit online-token versus KV-slot compression metrics, and a T4-adapted L4 v2 ablation runner.
+
 ## [0.4.8] - 2026-11-26
 
 ### Added
