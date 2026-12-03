@@ -343,7 +343,7 @@ mod bugbank {
             let dir = std::env::temp_dir().join(format!("playbox-mcp-bugbank-{tag:x}"));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
-            let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             let mut srv = crate::Server::new(&dir).unwrap();
             let res = rt.block_on(srv.create(&json!({"uses": uses})));
             let _ = std::fs::remove_dir_all(&dir);
