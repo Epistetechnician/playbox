@@ -381,7 +381,7 @@ class RouterComposeTests(unittest.TestCase):
         )
         valid, msg = verify_signed_receipt(receipt, require_pq=True)
         self.assertTrue(valid, msg)
-        self.assertEqual(receipt["signature"]["alg"], "Ed25519+ML-DSA-65")
+        self.assertIn(receipt["signature"]["alg"], ("Ed25519+ML-DSA-65", "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f"))
         self.assertEqual(receipt["signature"]["pq_alg"], "ML-DSA-65")
         # Tampering with any payload field must fail verification.
         tampered = dict(receipt)

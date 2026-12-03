@@ -195,7 +195,7 @@ class TrainedKVProjectionAdapter:
 
             def _resample(self, li: int, kf: object, vf: object):
                 b, h, s, d = kf.shape
-                if self.m_slots is None or s <= self.m_slots:
+                if self.m_slots is None:
                     return kf, vf
                 m = self.m_slots
                 k_proj = self.resamp_k[li](kf)

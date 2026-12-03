@@ -133,8 +133,10 @@ def _is_test_path(path: str) -> bool:
     low = path.lower()
     parts = set(low.split("/"))
     base = low.rsplit("/", 1)[-1]
+    stem = base.split(".", 1)[0]
     return bool(
-        {"test", "tests", "testdata", "spec", "specs", "fixtures", "fixture"} & parts
+        {"test", "tests", "testdata", "spec", "specs", "fixtures", "fixture", "bench", "benches", "example", "examples"} & parts
+        or stem in {"test", "tests", "bench", "benchmark", "example"}
         or base.endswith("_test.go")
         or ".test." in base
         or ".spec." in base
