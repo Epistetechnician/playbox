@@ -39,9 +39,13 @@ DEV = "cuda" if torch.cuda.is_available() else "cpu"
 
 # ---- models and cache capture ----------------------------------------------------------------------------------------
 
-def load(path: str, dtype=torch.bfloat16):
+def load(path: str, dtype=torch.bfloat16, quantize_4bit: bool = False):
     tok = AutoTokenizer.from_pretrained(path)
-    model = AutoModelForCausalLM.from_pretrained(path, dtype=dtype).eval().to(DEV)
+    kwargs = {"dtype": dtype}
+    if quantize_4bit:
+        from transformers import BitsAndBytesConfig
+        kwargs = {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype), "device_map": "cuda"}
+    model = AutoModelForCausalLM.from_pretrained(path, **kwargs).eval().to(DEV)
     for p in model.parameters():
         p.requires_grad_(False)
     return model, tok
@@ -298,10 +302,11 @@ def cont_nll(model, cache, ctx_mask, c_ids, c_mask, per_item=False):
 class Setup:
     """Frozen sender and receiver, hooks, the mapper and its calibration."""
 
-    def __init__(self, sender_path: str, receiver_path: str, B=7, D=1024, dtype=torch.bfloat16, blind=False):
+    def __init__(self, sender_path: str, receiver_path: str, B=7, D=1024, dtype=torch.bfloat16, blind=False, sender_4bit: bool = False):
         self.amp = dtype != torch.float32
+        self.dtype = dtype
         self.blind = blind
-        self.sm, self.st = load(sender_path, dtype)
+        self.sm, self.st = load(sender_path, dtype, quantize_4bit=True) if sender_4bit else load(sender_path, dtype)
         self.rm, self.rt = load(receiver_path, dtype)
         self.sd, self.rd = kv_dims(self.sm), kv_dims(self.rm)
         self.gs, self.gr = GrabB(self.sm), GrabB(self.rm)
@@ -334,7 +339,7 @@ class Setup:
 
     def predict(self, bt, sk, sv):
         r_emb = self.rm.get_input_embeddings()(bt["r_ids"]).float()
-        with torch.autocast(DEV, dtype=torch.bfloat16, enabled=DEV == "cuda" and self.amp):
+        with torch.autocast(DEV, dtype=self.dtype, enabled=DEV == "cuda" and self.amp):
             pos, cross = (bt["pos_b"], bt["cross_b"]) if self.blind else (bt["pos"], bt["cross"])
             return self.mapper(r_emb, sk.float(), sv.float(), pos, cross)
 
@@ -405,7 +410,7 @@ def train(sender_path, receiver_path, out_path, steps1=3000, steps2=8000, bs=48,
             loss = mse_loss(su, bt, pk, pv, rk, rv)
         else:
             pk, pv = su.predict(bt, sk, sv)
-            cache = rope_cache(su.rm, pk.to(torch.bfloat16), pv.to(torch.bfloat16), su.rd)
+            cache = rope_cache(su.rm, pk.to(su.dtype), pv.to(su.dtype), su.rd)
             loss = cont_nll(su.rm, cache, bt["r_mask"], bt["c_ids"], bt["c_mask"])
         opt.zero_grad(set_to_none=True)
         if not torch.isfinite(loss):  # one bad batch must not reach the optimiser: a NaN in AdamW's moments never leaves (blind runs died this way)

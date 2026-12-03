@@ -9,6 +9,8 @@ dependencies = [
   "numpy<2.2",
   "blake3>=0.4",
   "safetensors>=0.4",
+  "datasets>=3.0",
+  "bitsandbytes>=0.45; sys_platform == 'linux'",
 ]
 
 [dependency-groups]

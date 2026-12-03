@@ -24,7 +24,19 @@ _ECHELON_ROOT = Path(
 if str(_ECHELON_ROOT.parent) not in sys.path:
     sys.path.insert(0, str(_ECHELON_ROOT.parent))
 
-from echelon_nullspace.ozaki_rns import ozaki_rns_matmul  # noqa: E402
+try:
+    from echelon_nullspace.ozaki_rns import ozaki_rns_matmul  # type: ignore[import-not-found]  # noqa: E402
+except ModuleNotFoundError:
+    ozaki_rns_matmul = None  # type: ignore[assignment]
+
+
+def _require_ozaki_rns():
+    if ozaki_rns_matmul is None:
+        raise ImportError(
+            "optional echelon_nullspace dependency is unavailable; set ECHELON_NULLSPACE_ROOT "
+            "to a checkout containing echelon_nullspace/ozaki_rns.py"
+        )
+    return ozaki_rns_matmul
 
 
 @dataclass
@@ -62,8 +74,9 @@ def atlaskv_rns_ridge_solve(
     work_dtype = torch.float32 if keys.device.type == "mps" else torch.float64
     k_w = keys.to(dtype=work_dtype)
     v_w = values.to(dtype=work_dtype)
+    rns_matmul = _require_ozaki_rns()
 
-    gram, att = ozaki_rns_matmul(
+    gram, att = rns_matmul(
         k_w.T,
         k_w,
         window_bits=window_bits,
@@ -72,7 +85,7 @@ def atlaskv_rns_ridge_solve(
         return_attestation=True,
     )
     gram = 0.5 * (gram + gram.T)
-    cross = ozaki_rns_matmul(
+    cross = rns_matmul(
         k_w.T,
         v_w,
         window_bits=window_bits,
@@ -89,7 +102,7 @@ def atlaskv_rns_ridge_solve(
     pos_evals = evals.clamp(min=1e-30)
     gram_cond = float((pos_evals.max() / pos_evals.min()).item())
 
-    pred = ozaki_rns_matmul(k_w, weights, window_bits=window_bits, mode=mode, out_dtype=work_dtype)
+    pred = rns_matmul(k_w, weights, window_bits=window_bits, mode=mode, out_dtype=work_dtype)
     rel_err = float((torch.linalg.norm(pred - v_w) / (torch.linalg.norm(v_w) + 1e-12)).item())
 
     return AtlasKVRidgeResult(
