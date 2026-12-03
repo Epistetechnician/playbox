@@ -25,7 +25,7 @@
       "bundle_digest": "206e4ad33be0bcf42a5f7ce268d7ba504bd86b58302fd005000b51b1683f617f"
     },
     "formasec_cargo_test_workspace": {
-      "passed": 35,
+      "passed": 36,
       "failed": 0,
       "suites": 6
     },
