@@ -194,5 +194,5 @@ if __name__ == "__main__":
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
                 torch.cuda.synchronize()
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"warning: CUDA cleanup failed: {exc}", file=sys.stderr)
