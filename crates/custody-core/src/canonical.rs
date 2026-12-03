@@ -62,6 +62,24 @@ fn encode_json(value: &Value, out: &mut Vec<u8>) -> Result<()> {
             }
             out.push(b'}');
         }
+        Value::Number(n) => {
+            if n.as_u64().is_some() || n.as_i64().is_some() {
+                out.extend_from_slice(&serde_json::to_vec(n)?);
+            } else {
+                let raw = n.to_string();
+                if raw.contains(['.', 'e', 'E']) {
+                    let Some(f) = n.as_f64().filter(|f| f.is_finite()) else {
+                        return Err(CustodyError::Malformed(
+                            "non-finite numbers cannot be canonically encoded".into(),
+                        ));
+                    };
+                    out.extend_from_slice(&serde_json::to_vec(&f)?);
+                } else {
+                    // arbitrary_precision preserves exact decimal spelling for integers beyond u64/i64.
+                    out.extend_from_slice(raw.as_bytes());
+                }
+            }
+        }
         _ => out.extend_from_slice(&serde_json::to_vec(value)?),
     }
     Ok(())
@@ -242,6 +260,8 @@ mod tests {
             digest_json(&v).unwrap(),
             "54a65415ad370228851a1da4b31b6fd42dc58b19a50d35cae759325f7388ce64"
         );
+        let spelling: Value = serde_json::from_str(r#"{"n":1.50}"#).unwrap();
+        assert_eq!(canonical_json_bytes(&spelling).unwrap(), br#"{"n":1.5}"#);
     }
 
     #[test]

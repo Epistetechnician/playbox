@@ -204,7 +204,10 @@ fn main() {
             if exact_bytes {
                 use std::io::Write as _;
                 print!("{out}");
-                let _ = std::io::stdout().flush();
+                if let Err(e) = std::io::stdout().flush() {
+                    eprintln!("custody-verify: writing stdout: {e}");
+                    std::process::exit(2);
+                }
             } else {
                 println!("{out}");
             }
