@@ -1,0 +1,128 @@
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights:   0%|          | 1/310 [00:00<00:37,  8.31it/s]Loading weights:  38%|███▊      | 118/310 [00:00<00:00, 632.63it/s]Loading weights:  60%|██████    | 186/310 [00:00<00:00, 626.66it/s]Loading weights:  82%|████████▏ | 255/310 [00:00<00:00, 649.99it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 604.51it/s]
+{"atlas_adapter_epoch": 1, "epochs": 6, "loss": 13.5179, "ce": 2.2436, "kl": 22.5485, "elapsed_s": 181.5}
+{"atlas_adapter_epoch": 2, "epochs": 6, "loss": 5.8303, "ce": 1.205, "kl": 9.2505, "elapsed_s": 282.0}
+{"atlas_adapter_epoch": 3, "epochs": 6, "loss": 4.6901, "ce": 1.0302, "kl": 7.3198, "elapsed_s": 383.2}
+{"atlas_adapter_epoch": 4, "epochs": 6, "loss": 3.9963, "ce": 0.892, "kl": 6.2084, "elapsed_s": 485.5}
+{"atlas_adapter_epoch": 5, "epochs": 6, "loss": 3.4678, "ce": 0.7845, "kl": 5.3665, "elapsed_s": 589.7}
+{"atlas_adapter_epoch": 6, "epochs": 6, "loss": 3.1008, "ce": 0.6939, "kl": 4.8139, "elapsed_s": 692.2}
+{
+  "completed_run": {
+    "arm": "learned_resampler_kv_adapter",
+    "slots_per_cluster": 64,
+    "adapter_reused": false,
+    "train_meta": {
+      "rank": 32,
+      "resampler_slots": 64,
+      "epochs": 6,
+      "lr": 0.003,
+      "seed": 42,
+      "train_examples": 404,
+      "train_cache_key": "a93ee7daf33d476d3c3845223e546a5c2145b7cf731f5994b6d135da12ae0393",
+      "train_batch_size": 8,
+      "checkpoint_adapter": false,
+      "cluster_triple_cap": 16,
+      "quarantined_dropped_in_train": 0,
+      "loss_first_epoch": 13.5179,
+      "loss_last_epoch": 3.1008,
+      "epoch_losses": [
+        13.5179,
+        5.8303,
+        4.6901,
+        3.9963,
+        3.4678,
+        3.1008
+      ],
+      "train_wall_s": 692.17
+    },
+    "adapter_manifest": {
+      "pq_verified": true,
+      "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f"
+    },
+    "shard_manifest": {
+      "pq_verified": true,
+      "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f",
+      "total_kv_slots": 7244
+    },
+    "tampered_shard_rejected": true,
+    "compressed_total_kv_slots": 7244,
+    "kv_slot_compression_x": 7.439,
+    "online_token_compression_vs_full_context_x": 2277.64,
+    "queries": 114,
+    "exact_recall": 51,
+    "exact_recall_rate": 0.4474,
+    "path_exact_recall_rate": 0.8246,
+    "line_exact_recall_rate": 0.0702,
+    "poison_leak_count": 0,
+    "target_file_retrieval_rate": 0.9912,
+    "mean_online_query_tokens": 23.66,
+    "median_prefill_ms": 68.69,
+    "mean_total_ms": 272.49,
+    "by_language": {
+      "go": {
+        "queries": 28,
+        "exact_recall_rate": 0.5,
+        "poison_leak_count": 0
+      },
+      "javascript": {
+        "queries": 34,
+        "exact_recall_rate": 0.4118,
+        "poison_leak_count": 0
+      },
+      "rust": {
+        "queries": 26,
+        "exact_recall_rate": 0.4231,
+        "poison_leak_count": 0
+      },
+      "typescript": {
+        "queries": 26,
+        "exact_recall_rate": 0.4615,
+        "poison_leak_count": 0
+      }
+    }
+  }
+}
+{
+  "completed_null_run": {
+    "arm": "naive_avg_pool_untrained",
+    "slots_per_cluster": 64,
+    "compressed_total_kv_slots": 7109,
+    "kv_slot_compression_x": 7.58,
+    "online_token_compression_vs_full_context_x": 2277.64,
+    "queries": 114,
+    "exact_recall": 2,
+    "exact_recall_rate": 0.0175,
+    "path_exact_recall_rate": 0.0,
+    "line_exact_recall_rate": 0.0351,
+    "poison_leak_count": 0,
+    "target_file_retrieval_rate": 0.9912,
+    "mean_online_query_tokens": 23.66,
+    "median_prefill_ms": 70.37,
+    "mean_total_ms": 494.88,
+    "by_language": {
+      "go": {
+        "queries": 28,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      },
+      "javascript": {
+        "queries": 34,
+        "exact_recall_rate": 0.0588,
+        "poison_leak_count": 0
+      },
+      "rust": {
+        "queries": 26,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      },
+      "typescript": {
+        "queries": 26,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      }
+    }
+  }
+}
+{
+  "summary_file": "/home/ubuntu/fleet-artifacts/atlas-q17-s64-diverse/atlas-code-shard-summary.json",
+  "gpu_wall_s": 840.6
+}
