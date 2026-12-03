@@ -343,7 +343,7 @@ def train(sender_path, receiver_path, out_path, cfg: V2Config, steps1=1500, step
         if step % 50 == 0:
             log(f"step {step} stage {stage} loss {loss.item():.4f} lr {opt.param_groups[0]['lr']:.2e} [{time.time() - t0:.0f}s]")
         if (step + 1) % eval_every == 0 or step + 1 == total:
-            e = S.quick_eval(su, evp, 64)
+            e = S.quick_eval(su, evp, 64, bs=max(1, min(bs, 4)))
             e.update(step=step + 1, stage=stage, seconds=round(time.time() - t0))
             hist.append(e)
             log("eval", json.dumps(e))
