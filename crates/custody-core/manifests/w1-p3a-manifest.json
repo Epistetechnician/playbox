@@ -40,8 +40,8 @@
       "diffs": 0
     },
     "python_custody_verify_parity": {
-      "canonical_vectors": 5,
-      "receipt_checks": 8,
+      "canonical_vectors": 6,
+      "receipt_checks": 10,
       "mismatches": 0
     },
     "null_results": "No final preregistered parity gate produced a null or failure. During development, concurrent Lean checks exposed a pre-existing temp-directory collision in formasec; the kernel now uses unique per-run directories and the full gate passes."
@@ -55,7 +55,7 @@
       "gpu": "none",
       "duration_s": 3800,
       "usd": 0,
-      "artifact_sha256": "1acf91607699888065a2580aa4d2126c6908b8b6990921032b5b7ff97426896a"
+      "artifact_sha256": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
     }
   ]
 }
