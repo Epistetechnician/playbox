@@ -44,8 +44,10 @@ def load(path: str, dtype=torch.bfloat16, quantize_4bit: bool = False):
     kwargs = {"dtype": dtype}
     if quantize_4bit:
         from transformers import BitsAndBytesConfig
-        kwargs = {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype), "device_map": "cuda"}
-    model = AutoModelForCausalLM.from_pretrained(path, **kwargs).eval().to(DEV)
+        kwargs = {"quantization_config": BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=dtype), "device_map": "auto"}
+    model = AutoModelForCausalLM.from_pretrained(path, **kwargs).eval()
+    if not quantize_4bit:
+        model = model.to(DEV)
     for p in model.parameters():
         p.requires_grad_(False)
     return model, tok

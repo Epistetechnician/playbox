@@ -145,7 +145,11 @@ def _is_test_path(path: str) -> bool:
 
 
 def _definition_candidates(triples: Sequence[Triple]) -> list[Triple]:
-    return [t for t in triples if t.trust in TRUSTED_TIERS and t.relation in _DEFINITION_RELATIONS and t.file and t.line]
+    defs = [t for t in triples if t.trust in TRUSTED_TIERS and t.relation in _DEFINITION_RELATIONS and t.file and t.line]
+    counts: dict[str, int] = defaultdict(int)
+    for t in defs:
+        counts[_short_name(t.entity)] += 1
+    return [t for t in defs if counts[_short_name(t.entity)] == 1]
 
 
 def _candidate_rank(t: Triple) -> tuple:

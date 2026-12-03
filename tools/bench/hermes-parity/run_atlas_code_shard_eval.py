@@ -166,6 +166,7 @@ def main() -> None:
     ap.add_argument("--train-batch-size", type=int, default=8)
     ap.add_argument("--no-checkpoint-adapter", action="store_true")
     ap.add_argument("--files-per-repo", type=int, default=2)
+    ap.add_argument("--train-entities-per-file", type=int, default=2)
     ap.add_argument("--cluster-triple-cap", type=int, default=16)
     ap.add_argument("--train-cluster-triple-cap", type=int, default=16)
     ap.add_argument("--max-queries", type=int, default=0)
@@ -179,7 +180,7 @@ def main() -> None:
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     spec = AtlasCodeShardSpec.load(args.shard_manifest)
-    build = build_atlas_code_shard(spec, args.repo_cache, files_per_repo=args.files_per_repo, cluster_triple_cap=args.cluster_triple_cap)
+    build = build_atlas_code_shard(spec, args.repo_cache, files_per_repo=args.files_per_repo, train_entities_per_file=args.train_entities_per_file, cluster_triple_cap=args.cluster_triple_cap)
     if args.max_queries:
         build.queries = build.queries[: args.max_queries]
     if args.max_train_examples:
