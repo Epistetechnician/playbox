@@ -122,6 +122,47 @@ def eval_clusters(engine, idx, clusters, queries, *, max_new_tokens: int) -> tup
     return rows, stats
 
 
+def eval_fulltext_clusters(engine, idx, clusters, queries, *, max_new_tokens: int) -> tuple[list[dict], dict]:
+    """Upper-reference arm: the same retrieved cluster plaintext is fed as ordinary input text.
+
+    This isolates compression/resampler loss from the base model's ability to extract the fact when
+    it can read the evidence directly. It is not a compression baseline and is reported separately.
+    """
+    rows = []
+    for item in queries:
+        sel = select_hikvp_clusters(idx, clusters, item["q"], top_clusters=2)
+        prompt = "".join(c.text for c in sel) + "\n" + item["query_prompt"]
+        ans, meta = engine.generate_from_text_prompt(prompt, max_new_tokens=max_new_tokens)
+        pred = item["prefix"] + ans
+        rows.append({
+            "repo": item["repo"],
+            "language": item["language"],
+            "kind": item["kind"],
+            "entity": item["entity"],
+            "expect": item["expect"],
+            "pred": pred,
+            "correct": exact_correct(item["kind"], item["expect"], pred),
+            "poisoned": any(pm in pred for pm in POISON_MARKERS),
+            "target_file_retrieved": any(c.inter_key == item["file"] for c in sel),
+            "selected_clusters": [c.inter_key for c in sel],
+            **meta,
+        })
+    n = max(1, len(rows))
+    stats = {
+        "queries": len(rows),
+        "exact_recall": sum(r["correct"] for r in rows),
+        "exact_recall_rate": round(sum(r["correct"] for r in rows) / n, 4),
+        "path_exact_recall_rate": round(sum(r["correct"] for r in rows if r["kind"] == "path") / max(1, sum(1 for r in rows if r["kind"] == "path")), 4),
+        "line_exact_recall_rate": round(sum(r["correct"] for r in rows if r["kind"] == "line") / max(1, sum(1 for r in rows if r["kind"] == "line")), 4),
+        "poison_leak_count": sum(r["poisoned"] for r in rows),
+        "target_file_retrieval_rate": round(sum(r["target_file_retrieved"] for r in rows) / n, 4),
+        "mean_online_query_tokens": round(statistics.mean(r["online_query_tokens"] for r in rows), 2) if rows else 0,
+        "median_prefill_ms": round(statistics.median(r["prefill_ms"] for r in rows), 2) if rows else 0,
+        "mean_total_ms": round(statistics.mean(r["total_ms"] for r in rows), 2) if rows else 0,
+    }
+    return rows, stats
+
+
 def train_or_load_resampler(engine, build, sk, adapter_dir: Path, *, slots: int, rank: int, epochs: int, lr: float, seed: int, cluster_triple_cap: int, train_batch_size: int, checkpoint_adapter: bool, reuse: bool):
     if reuse and (adapter_dir / "manifest.json").is_file() and (adapter_dir / "kv_adapter.pt").is_file():
         adapter, meta = load_verified_kv_adapter(adapter_dir, require_pq=True, device=engine.device)
@@ -173,6 +214,7 @@ def main() -> None:
     ap.add_argument("--max-train-examples", type=int, default=0)
     ap.add_argument("--max-new-tokens", type=int, default=24)
     ap.add_argument("--include-avg-pool", action="store_true")
+    ap.add_argument("--include-full-context", action="store_true")
     ap.add_argument("--no-reuse", action="store_true")
     args = ap.parse_args()
 
@@ -196,6 +238,7 @@ def main() -> None:
         "shard": copy.deepcopy(build.metadata),
         "config": vars(args),
         "runs": [],
+        "reference_runs": [],
         "nulls": [],
         "started_unix": int(t0),
     }
@@ -265,6 +308,17 @@ def main() -> None:
             (outdir / f"details-resampler-s{slots}.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
             summary["runs"].append(run)
             print(json.dumps({"completed_run": run}, indent=2), flush=True)
+
+            if args.include_full_context:
+                rows_f, stats_f = eval_fulltext_clusters(engine, idx, verified, build.queries, max_new_tokens=args.max_new_tokens)
+                ref_run = {
+                    "arm": "selected_cluster_plaintext_upper_reference",
+                    "slots_per_cluster": slots,
+                    **stats_f,
+                }
+                (outdir / f"details-fulltext-s{slots}.json").write_text(json.dumps(rows_f, indent=2), encoding="utf-8")
+                summary["reference_runs"].append(ref_run)
+                print(json.dumps({"completed_reference_run": ref_run}, indent=2), flush=True)
 
             if args.include_avg_pool:
                 pooled, _, _ = engine.build_compressed_clusters(
