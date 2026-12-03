@@ -26,8 +26,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 pub const BUNDLE_SCHEMA: &str = "playbox.attested_gate.v1";
-const BODY_DOMAIN: &[u8] = b"playbox.attested_gate.v1.body\n";
-const SIG_DOMAIN: &[u8] = b"playbox.attested_gate.v1.sig\n";
 const PQ_CTX: &[u8] = b"playbox.attested_gate.pq.v1";
 const HASH_CTX: &[u8] = b"playbox.attested_gate.hash.v1";
 
@@ -482,17 +480,11 @@ fn synthesize_room_log_from_receipts(
 
 fn canonical_digest(body: &BundleBody) -> Result<String> {
     let json = serde_json::to_vec(body).context("serializing bundle body")?;
-    let mut h = Sha256::new();
-    h.update(BODY_DOMAIN);
-    h.update(&json);
-    Ok(hex(&h.finalize()))
+    Ok(custody_core::v1::playbox_gate_body_digest(&json))
 }
 
 fn sig_message(bundle_digest: &str) -> Vec<u8> {
-    let mut msg = Vec::with_capacity(SIG_DOMAIN.len() + bundle_digest.len());
-    msg.extend_from_slice(SIG_DOMAIN);
-    msg.extend_from_slice(bundle_digest.as_bytes());
-    msg
+    custody_core::v1::playbox_gate_sig_message(bundle_digest)
 }
 
 fn summarize_audit_entries(entries: &[Value], g1: &mut Gate1Summary, g2: &mut Gate2Summary) {

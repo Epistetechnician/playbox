@@ -920,6 +920,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "custody-core"
+version = "0.4.8"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "fips204",
+ "fips205",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3415,6 +3429,7 @@ dependencies = [
  "chrono",
  "clap",
  "clap_complete",
+ "custody-core",
  "ed25519-dalek",
  "playbox-bridge",
  "playbox-core",
@@ -3436,6 +3451,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "cfb-mode",
+ "custody-core",
  "ed25519-dalek",
  "fips204",
  "fips205",
