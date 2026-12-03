@@ -314,3 +314,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 }
+
+/// Regression property tests for the bug bank (fix 0353647): JSON numeric parameters were narrowed
+/// with `as u32`, silently wrapping out-of-range values (e.g. `uses = 2^32` became `0`).
+/// Property (invariant): for EVERY `u64` above `u32::MAX`, creating a room with `uses` set to it is
+/// refused with an error naming the field — never truncated into a silently different policy.
+#[cfg(test)]
+mod bugbank {
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    #[test]
+    fn out_of_range_numeric_params_are_rejected_never_truncated() {
+        let above = (u64::from(u32::MAX) + 1)..=u64::MAX;
+        let edge = prop_oneof![
+            Just(u64::from(u32::MAX) + 1),
+            Just(u64::from(u32::MAX) + 2),
+            Just(u64::MAX),
+            Just(u64::MAX - 1),
+        ];
+        let strat = prop_oneof![3 => edge, 1 => above];
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            cases: 32,
+            ..ProptestConfig::default()
+        }, |(x in (strat, any::<u64>()))| {
+            let (uses, tag) = x;
+            let dir = std::env::temp_dir().join(format!("playbox-mcp-bugbank-{tag:x}"));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let mut srv = crate::Server::new(&dir).unwrap();
+            let res = rt.block_on(srv.create(&json!({"uses": uses})));
+            let _ = std::fs::remove_dir_all(&dir);
+            let err = res.expect_err("uses beyond u32::MAX must be refused, not truncated");
+            prop_assert!(err.to_string().contains("uses"),
+                "the refusal must name the truncated field, got: {err}");
+        });
+    }
+}
