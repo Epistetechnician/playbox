@@ -52,7 +52,7 @@ In [metered-benchmark.md](metered-benchmark.md), L2 steering vectors scored **0%
 
 ## 2026-12-03 fleet W1: multi-language `AtlasCodeShard` scaling harness (T4)
 
-`tools/bench/hermes-parity/atlas_code_shard.v1.json` pins 57 public GitHub repositories (13 Rust, 13 TypeScript, 17 JavaScript, 14 Go) to exact commits. `playbox_atlas.code_shard` downloads only those pinned archives into an external cache, extracts KG2KV triples (including modern TS/JS arrow-function and type exports), selects one held-out eval file and one disjoint training file per repository, and emits two factual QA forms per entity: exact file path and exact line number. Train/eval file overlap is asserted empty; training examples are deterministically shuffled so capped runs retain all four languages.
+`tools/bench/hermes-parity/atlas_code_shard.v1.json` pins 57 public GitHub repositories (13 Rust, 13 TypeScript, 17 JavaScript, 14 Go) to exact commits. `playbox_atlas.code_shard` downloads only those pinned archives into an external cache, extracts KG2KV triples (including modern TS/JS arrow-function and type exports), selects one held-out eval file and disjoint training file(s) per repository, and emits two factual QA forms per entity: exact repo-qualified file path and exact line number. Path answers are strict full-path matches so the benchmark measures memory recall rather than prefix-stripping string edits. Train/eval file overlap is asserted empty; training examples are deterministically shuffled so capped runs retain all four languages.
 
 `tools/bench/hermes-parity/run_atlas_code_shard_eval.py` trains the salience-gated learned resampler at 32/64 slots per cluster, bakes the adapter into offline signed shards, verifies Ed25519+ML-DSA-65 manifests, rejects byte-level tampering, measures exact recall / poison leakage / HiKVP target-file retrieval / prefill latency, and reports two different compression quantities separately:
 
@@ -66,8 +66,8 @@ Example:
 ```bash
 HF_HOME=/home/ubuntu/fleet-artifacts/hf PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
 python tools/bench/hermes-parity/run_atlas_code_shard_eval.py \
-  --model Qwen/Qwen3-1.7B-Base --slots 32,64 --adapter-epochs 8 \
-  --max-train-examples 160 --train-batch-size 8 --include-avg-pool \
+  --model Qwen/Qwen3-1.7B-Base --slots 32,64 --adapter-epochs 6 \
+  --train-entities-per-file 4 --train-batch-size 8 --include-avg-pool --include-full-context \
   --repo-cache /home/ubuntu/fleet-artifacts/atlas-code-repos \
   --outdir /home/ubuntu/fleet-artifacts/atlas-q17-final
 ```
