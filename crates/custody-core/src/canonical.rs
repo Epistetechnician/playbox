@@ -1,7 +1,6 @@
 //! Canonical JSON and deterministic CBOR digesting.
 //!
-//! JSON profile: compact separators, object keys in lexicographic order (the
-//! `serde_json::Value` ordering used by both existing Rust implementations),
+//! JSON profile: compact separators, object keys in explicit lexicographic order,
 //! UTF-8 output. `strict_ascii` additionally rejects floats and escapes every
 //! non-ASCII character as `\uXXXX`, matching Caduceus's ledger profile.
 
@@ -9,17 +8,10 @@ use crate::{hex, CustodyError, Result};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-pub const MAX_JSON_DEPTH: usize = 64;
 pub const STRICT_JSON_DEPTH: usize = 32;
 
 fn validate_json(value: &Value, depth: usize, strict: bool) -> Result<()> {
-    if depth
-        > if strict {
-            STRICT_JSON_DEPTH
-        } else {
-            MAX_JSON_DEPTH
-        }
-    {
+    if strict && depth > STRICT_JSON_DEPTH {
         return Err(CustodyError::Malformed(
             "JSON document nesting too deep".into(),
         ));
@@ -174,8 +166,17 @@ fn encode_cbor(value: &Value, out: &mut Vec<u8>) -> Result<()> {
                         "non-finite numbers cannot be encoded as CBOR".into(),
                     ));
                 }
-                out.push(0xfb);
-                out.extend(f.to_be_bytes());
+                let h = half::f16::from_f64(f);
+                if h.is_finite() && h.to_f64() == f {
+                    out.push(0xf9);
+                    out.extend(h.to_be_bytes());
+                } else if (f as f32) as f64 == f {
+                    out.push(0xfa);
+                    out.extend((f as f32).to_be_bytes());
+                } else {
+                    out.push(0xfb);
+                    out.extend(f.to_be_bytes());
+                }
             } else {
                 return Err(CustodyError::Malformed("unsupported JSON number".into()));
             }
@@ -264,5 +265,9 @@ mod tests {
         ];
         assert_eq!(got, expect);
         assert_eq!(digest_cbor(&v).unwrap(), sha256_hex(&expect));
+        assert_eq!(
+            canonical_cbor_bytes(&json!({"n": 1.5})).unwrap(),
+            vec![0xa1, 0x61, b'n', 0xf9, 0x3e, 0x00]
+        );
     }
 }

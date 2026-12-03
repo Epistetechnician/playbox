@@ -177,18 +177,20 @@ fn run() -> Result<(String, i32), String> {
             } else {
                 get("mldsa65_context_hex")?
             };
-            let valid = signature::verify_dual_ed25519_mldsa65(
+            let ed_ok = signature::verify_ed25519(
                 &get("ed25519_pubkey_hex")?,
                 &ed_msg,
                 &get("ed25519_sig_hex")?,
+            );
+            let pq_ok = signature::verify_mldsa65(
                 &get("mldsa65_pubkey_hex")?,
                 &pq_msg,
                 &get("mldsa65_sig_hex")?,
                 &ctx,
             );
             Ok(bool_out(
-                json!({"ed25519_verified": valid, "mldsa65_verified": valid}),
-                valid,
+                json!({"ed25519_verified": ed_ok, "mldsa65_verified": pq_ok}),
+                ed_ok && pq_ok,
             ))
         }
         _ => Err(usage().into()),
@@ -196,9 +198,16 @@ fn run() -> Result<(String, i32), String> {
 }
 
 fn main() {
+    let exact_bytes = std::env::args().nth(1).as_deref() == Some("canonical-json");
     match run() {
         Ok((out, code)) => {
-            println!("{out}");
+            if exact_bytes {
+                use std::io::Write as _;
+                print!("{out}");
+                let _ = std::io::stdout().flush();
+            } else {
+                println!("{out}");
+            }
             std::process::exit(code);
         }
         Err(e) => {

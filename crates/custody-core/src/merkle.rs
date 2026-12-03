@@ -146,6 +146,9 @@ pub fn verify_consistency(
         return false;
     }
     if first == second {
+        if first == 0 {
+            return proof.is_empty() && first_root == &EMPTY_ROOT && second_root == &EMPTY_ROOT;
+        }
         return proof.is_empty() && first_root == second_root;
     }
     if first == 0 {
