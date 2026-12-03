@@ -46,6 +46,8 @@ class AtlasCodeShardTests(unittest.TestCase):
             self.assertEqual(len(build.queries), 4)
             self.assertTrue(any("alphaThing" in q["entity"] or "GoThing" in q["entity"] for q in build.queries))
             self.assertTrue(all("repo" in x and "language" in x and "kind" in x for x in build.train_examples))
+            path_rows = [q for q in build.queries if q["kind"] == "path"]
+            self.assertTrue(all(q["expect"] == q["entity"].split("::", 1)[0] and q["prefix"] == "" for q in path_rows))
 
     def test_manifest_rejects_duplicate_logical_repo_names(self) -> None:
         with tempfile.TemporaryDirectory() as td:

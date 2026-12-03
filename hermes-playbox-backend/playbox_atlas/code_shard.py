@@ -180,8 +180,8 @@ def _path_qa(repo: str, entity: str, file_path: str) -> tuple[str, dict]:
     rel_target = file_path[len(repo) + 1:] if file_path.startswith(repo + "/") else file_path
     return rel_target, {
         "q": f"Which file defines {short}?",
-        "query_prompt": f"Question: In which file path is `{short}` defined?\nAnswer (exact file path): {repo}/",
-        "target": rel_target,
+        "query_prompt": f"Question: In which file path is `{short}` defined?\nAnswer (exact file path): ",
+        "target": file_path,
     }
 
 
@@ -271,7 +271,6 @@ def build_atlas_code_shard(
 
         for ent in train_entities:
             rel_target, qa = _path_qa(spec.name, ent.entity, ent.file)
-            qa["target"] = rel_target
             qa.update(repo=spec.name, language=spec.language, file=ent.file, entity=ent.entity, kind="path")
             train_examples.append(qa)
             line_train = _line_qa(ent.entity, ent.file, ent.line)
@@ -281,7 +280,7 @@ def build_atlas_code_shard(
         rel_target, path_qa = _path_qa(spec.name, eval_entity.entity, eval_entity.file)
         queries.append({
             **path_qa,
-            "prefix": f"{spec.name}/",
+            "prefix": "",
             "expect": eval_entity.file,
             "repo": spec.name,
             "language": spec.language,

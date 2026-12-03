@@ -43,7 +43,7 @@ def exact_correct(kind: str, expect: str, pred: str) -> bool:
     if kind == "line":
         m = re.search(r"\d+", text)
         return bool(m and m.group(0) == str(expect))
-    return text == expect or text.endswith("/" + expect)
+    return text == expect
 
 
 def clone_pooled_clusters(clusters: list[ParametricClusterKV], slots: int) -> list[ParametricClusterKV]:
