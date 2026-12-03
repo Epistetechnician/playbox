@@ -397,3 +397,78 @@ mod tests {
         assert!(require(&full, Level::ProviderSigned, usize::MAX, usize::MAX).is_ok());
     }
 }
+
+/// Regression property tests for the bug bank (org rule: every fixed bug becomes a general
+/// property). Each module names the fix commit whose bug class it covers.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn cfg() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    fn level_of(n: u8) -> Level {
+        match n % 4 {
+            0 => Level::None,
+            1 => Level::SelfClaimed,
+            2 => Level::Notarized,
+            _ => Level::ProviderSigned,
+        }
+    }
+
+    /// Fix bfb4d94: `require` computed `have * denominator >= responses * numerator` in `usize`,
+    /// which overflowed (panic in debug, wrap in release) for large counts, and a zero denominator
+    /// with a zero numerator vacuously passed. Property (differential, invariant): for every
+    /// coverage partition and every threshold, `require` never panics, always rejects a zero
+    /// denominator, and agrees exactly with the same comparison computed in `u128`.
+    #[test]
+    fn quorum_threshold_arithmetic_matches_wide_reference() {
+        let strat = any::<usize>().prop_flat_map(|responses| {
+            (
+                Just(responses),
+                proptest::collection::vec(0usize..=responses, 4..=4),
+                any::<usize>(),
+                any::<usize>(),
+                any::<u8>(),
+            )
+        });
+        proptest!(cfg(), |(x in strat)| {
+            let (responses, mut cuts, numerator, denominator, lvl) = x;
+            cuts.sort_unstable();
+            let provider_signed = cuts[0];
+            let notarized = cuts[1] - cuts[0];
+            let self_claimed = cuts[2] - cuts[1];
+            let unbacked = cuts[3] - cuts[2];
+            let mismatched = responses - cuts[3];
+            let c = Coverage {
+                responses,
+                provider_signed,
+                notarized,
+                self_claimed,
+                unbacked,
+                mismatched,
+            };
+            let min = level_of(lvl);
+            let got = require(&c, min, numerator, denominator);
+            if denominator == 0 {
+                prop_assert!(got.is_err(), "zero denominator must always be rejected");
+                return Ok(());
+            }
+            if responses == 0 {
+                prop_assert!(got.is_ok(), "no responses: nothing to back");
+                return Ok(());
+            }
+            let have = c.at_least(min) as u128;
+            let expect_ok = have * (denominator as u128) >= (responses as u128) * (numerator as u128);
+            let msg = format!(
+                "require disagrees with the u128 reference for have={have} responses={responses} {numerator}/{denominator}"
+            );
+            prop_assert_eq!(got.is_ok(), expect_ok, "{}", msg);
+        });
+    }
+}

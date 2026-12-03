@@ -444,3 +444,48 @@ mod tests {
         ));
     }
 }
+
+/// Regression property tests for the bug bank (fix bfb4d94): `cosign` on a hostile first
+/// checkpoint claiming `size = 0` with a non-zero head hit `last.expect(...)` and panicked.
+/// Property (postcondition / totality): for every signed checkpoint shape, `cosign` on a fresh
+/// witness with no entries never panics and succeeds exactly when the checkpoint describes the
+/// empty log (`size == 0` and a zero head); anything else is a refusal, never a crash.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn cosign_is_total_and_accepts_only_the_empty_log_without_entries() {
+        // Bias `size` toward 0 and `head` toward all-zero: the hostile corner is a first
+        // checkpoint claiming the empty log with a non-zero head.
+        let strat = (
+            prop_oneof![3 => Just(0u64), 1 => 1u64..=4, 1 => any::<u64>()],
+            prop_oneof![2 => Just([0u8; 32]), 3 => any::<[u8; 32]>()],
+            any::<u64>(),
+            any::<[u8; 32]>(),
+        );
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }, |(x in strat)| {
+            let (size, head, time, key_seed) = x;
+            let host_key = SigningKey::from_bytes(&key_seed);
+            let cp_text = record::sign(
+                CP,
+                &[
+                    ("size", size.to_string()),
+                    ("head", hex(&head)),
+                    ("time", time.to_string()),
+                ],
+                &host_key,
+            )
+            .unwrap();
+            let mut w = Witness::new(SigningKey::from_bytes(&[7u8; 32]));
+            let got = w.cosign(&cp_text, &[]);
+            let expect_ok = size == 0 && head == [0u8; 32];
+            let msg = format!("cosign = {:?} but empty-log rule says {expect_ok} for size={size} head={}", got.as_ref().map(|_| ()), hex(&head));
+            prop_assert_eq!(got.is_ok(), expect_ok, "{}", msg);
+        });
+    }
+}

@@ -2824,3 +2824,47 @@ mod tests {
         assert_eq!(l.committed_pqai(std::slice::from_ref(&sc)), 2);
     }
 }
+
+/// Regression property tests for the bug bank (fix bfb4d94): `Config::check` evaluated `k * 2 <= n`
+/// before bounding `k`, so a hostile config with `k > usize::MAX / 2` panicked on the multiplication
+/// instead of being refused. Property (invariant): for every host set, leader, epoch and `k`,
+/// `check` never panics and accepts exactly when `1 <= n <= MAX_HOSTS`, the leader is a host, and
+/// `n/2 < k <= n` — with the majority comparison done in `u128` so no width can overflow it.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    #[test]
+    fn config_check_never_panics_and_matches_wide_majority_rule() {
+        let strat = (
+            proptest::collection::vec(any::<[u8; 32]>(), 0..=20usize),
+            any::<[u8; 32]>(),
+            any::<u64>(),
+            any::<usize>(),
+            any::<bool>(),
+        );
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }, |(x in strat)| {
+            let (raw_hosts, raw_leader, epoch, k, leader_inside) = x;
+            let hosts: BTreeSet<Key> = raw_hosts.iter().copied().collect();
+            // Most cases must reach the threshold check: pick the leader from the host set.
+            let leader: Key = if leader_inside && !hosts.is_empty() {
+                *hosts.iter().next().expect("non-empty")
+            } else {
+                raw_leader
+            };
+            let n = hosts.len();
+            let c = Config { epoch, leader, hosts, k };
+            let got = c.check();
+            let expect_ok = (1..=MAX_HOSTS).contains(&n)
+                && c.hosts.contains(&leader)
+                && k <= n
+                && (k as u128) * 2 > n as u128;
+            let msg = format!("check() = {got:?} but wide majority rule says {expect_ok} for n={n} k={k}");
+            prop_assert_eq!(got.is_ok(), expect_ok, "{}", msg);
+        });
+    }
+}

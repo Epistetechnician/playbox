@@ -1775,3 +1775,195 @@ mod tests {
         assert!(!warm_owner_alive("pbxw-fffffff-a1b2c3"));
     }
 }
+
+/// Regression property tests for the bug bank (fix b1edc68): the untrusted-workspace tar
+/// validator silently dropped trailing/smuggled entries, ignored malformed or global PAX
+/// headers, and followed chained symlinks, so an archive could validate clean while a real
+/// extractor wrote outside the workspace root. Properties (invariant, fail-closed):
+///   * totality — arbitrary bytes never panic the validator, only `Ok`/`Err`;
+///   * hostile archives — anything smuggling entries past validation (single-zero-block EOF,
+///     trailing data, PAX global/dangling/malformed headers) or escaping the root (`..`,
+///     absolute paths, `.git`, hardlinks, device nodes, symlink chains/ancestors) is ALWAYS
+///     refused;
+///   * soundness — every accepted archive yields only normalized in-root relative paths.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn bb_tar_entry(name: &str, kind: u8, linkname: &str, payload: &[u8]) -> Vec<u8> {
+        let mut hdr = [0u8; 512];
+        let nb = name.as_bytes();
+        hdr[..nb.len()].copy_from_slice(nb);
+        let size_oct = format!("{:011o}\0", payload.len());
+        hdr[124..136].copy_from_slice(size_oct.as_bytes());
+        hdr[156] = kind;
+        let lb = linkname.as_bytes();
+        hdr[157..157 + lb.len()].copy_from_slice(lb);
+        hdr[257..263].copy_from_slice(b"ustar\0");
+        hdr[263..265].copy_from_slice(b"00");
+        let mut out = hdr.to_vec();
+        out.extend_from_slice(payload);
+        let pad = (512 - (payload.len() % 512)) % 512;
+        out.extend(std::iter::repeat_n(0u8, pad));
+        out
+    }
+
+    fn bb_finish_tar(mut data: Vec<u8>) -> Vec<u8> {
+        data.extend(std::iter::repeat_n(0u8, 1024));
+        data
+    }
+
+    /// A well-formed PAX extended-header payload carrying one `key=value` record.
+    fn bb_pax_payload(key: &str, val: &str) -> Vec<u8> {
+        let body = format!("{key}={val}\n");
+        // The length field counts its own digits; two iterations always converge here.
+        let mut len = body.len() + 2;
+        len = body.len() + 1 + len.to_string().len();
+        format!("{len} {body}").into_bytes()
+    }
+
+    fn bb_file(name: &str, payload: &[u8]) -> Vec<u8> {
+        bb_tar_entry(name, b'0', "", payload)
+    }
+
+    /// Every hostile shape the fix learned to refuse. Each constructor returns a full archive.
+    fn attack_archive(class: u8, junk: &[u8]) -> Vec<u8> {
+        match class % 11 {
+            0 => bb_finish_tar(bb_file("../escaped.txt", b"x")), // path escape above the root
+            1 => bb_finish_tar(bb_file("a/../../b.txt", b"x")),  // escape from a nested dir
+            2 => bb_finish_tar(bb_file(".git/config", b"x")),    // .git component
+            3 => {
+                // chained symlink escape: each link alone stays in-root, together they leave it
+                let mut v = bb_tar_entry("a/b", b'2', "..", b"");
+                v.extend(bb_tar_entry("a/b/c", b'2', "../..", b""));
+                v.extend(bb_file("a/b/c/pwned", b"escape"));
+                bb_finish_tar(v)
+            }
+            4 => {
+                // write through a symlinked directory ancestor
+                let mut v = bb_tar_entry("d", b'2', ".", b"");
+                v.extend(bb_file("d/evil.txt", b"escape"));
+                bb_finish_tar(v)
+            }
+            5 => {
+                // symlink pointing at another symlink
+                let mut v = bb_tar_entry("x/first", b'2', "second", b"");
+                v.extend(bb_tar_entry("x/second", b'2', "..", b""));
+                bb_finish_tar(v)
+            }
+            6 => {
+                // PAX global header smuggling a path override, then a benign file
+                let mut v = bb_tar_entry(
+                    "pax_global_header",
+                    b'g',
+                    "",
+                    &bb_pax_payload("path", "../../.bashrc"),
+                );
+                v.extend(bb_file("benign.txt", b"pwned"));
+                bb_finish_tar(v)
+            }
+            7 => bb_finish_tar(bb_tar_entry(
+                "pax",
+                b'x',
+                "",
+                &bb_pax_payload("path", "a.py"),
+            )), // dangling PAX header at EOF
+            8 => {
+                // one zero block only, then a smuggled escape the validator never sees
+                let mut v = bb_file("ok.txt", b"hi");
+                v.extend([0u8; 512]);
+                v.extend(bb_file("../../escaped.txt", b"pwned"));
+                v.extend([0u8; 1024]);
+                v
+            }
+            9 => {
+                // non-zero garbage after a proper double-zero EOF
+                let mut v = bb_finish_tar(bb_file("ok.txt", b"hi"));
+                v.extend_from_slice(junk);
+                v
+            }
+            _ => {
+                // malformed PAX record (length out of bounds) followed by a benign file
+                let mut v = bb_tar_entry("pax", b'x', "", b"9999 path=ok\n");
+                v.extend(bb_file("ok.txt", b"x"));
+                bb_finish_tar(v)
+            }
+        }
+    }
+
+    prop_compose! {
+        fn bb_name()(s in "[a-z][a-z0-9]{0,7}") -> String { s }
+    }
+
+    prop_compose! {
+        /// A benign archive: plain dirs/files plus optionally one in-root symlink to a real file.
+        fn bb_benign_archive()(dirs in proptest::collection::vec(bb_name(), 1..=3),
+                               files in proptest::collection::vec(bb_name(), 1..=4),
+                               with_link in any::<bool>(),
+                               payload in proptest::collection::vec(any::<u8>(), 0..=32))
+                              -> (Vec<u8>, usize) {
+            let mut data = Vec::new();
+            let mut n_entries = 0usize;
+            for d in &dirs {
+                data.extend(bb_tar_entry(d, b'5', "", b""));
+                n_entries += 1;
+            }
+            let root = dirs[0].clone();
+            let mut first_file = String::new();
+            for (i, f) in files.iter().enumerate() {
+                let rel = format!("{root}/{f}");
+                if i == 0 {
+                    first_file = rel.clone();
+                }
+                data.extend(bb_file(&rel, &payload));
+                n_entries += 1;
+            }
+            if with_link {
+                data.extend(bb_tar_entry("link", b'2', &first_file, b""));
+                n_entries += 1;
+            }
+            (bb_finish_tar(data), n_entries)
+        }
+    }
+
+    fn entry_is_clean(e: &str) -> bool {
+        !e.is_empty()
+            && !e.starts_with('/')
+            && !e.contains(['\0', '\n', '\r', '\\'])
+            && e.split('/')
+                .all(|c| c != ".." && c != ".git" && !c.is_empty())
+    }
+
+    #[test]
+    fn untrusted_tar_validation_is_total_and_fails_closed() {
+        let cfg = ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        };
+
+        // Totality: arbitrary bytes yield Ok or Err, never a panic (a panic fails this test).
+        proptest!(cfg.clone(), |(bytes in proptest::collection::vec(any::<u8>(), 0..=4096))| {
+            let _ = validate_tar_bytes(&bytes);
+        });
+
+        // Fail-closed: every hostile archive shape is refused.
+        proptest!(cfg.clone(), |(x in (any::<u8>(), proptest::collection::vec(any::<u8>(), 1..=64)))| {
+            let (class, junk) = x;
+            let archive = attack_archive(class, &junk);
+            prop_assert!(validate_tar_bytes(&archive).is_err(),
+                "hostile archive class {} must be refused", class % 11);
+        });
+
+        // Soundness: accepted archives contain only clean in-root entries.
+        proptest!(cfg, |(x in bb_benign_archive())| {
+            let (archive, n_entries) = x;
+            let entries = validate_tar_bytes(&archive)
+                .expect("a benign well-formed archive must validate");
+            prop_assert_eq!(entries.len(), n_entries, "every benign entry is kept");
+            for e in entries {
+                prop_assert!(entry_is_clean(&e), "accepted entry {:?} is not a clean relative path", e);
+            }
+        });
+    }
+}

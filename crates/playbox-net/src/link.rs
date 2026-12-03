@@ -167,3 +167,107 @@ mod tests {
         assert!(Link::parse(space_invite).is_err());
     }
 }
+
+/// Regression property tests for the bug bank (fix 1944ea0): `Link::parse` and `decode_peer`
+/// accepted unbounded input (a copy-pasted or network-delivered blob of any size) and invites
+/// containing control/whitespace bytes that break terminal copy-paste and log lines.
+/// Properties (invariant + metamorphic):
+///   * totality — arbitrary strings never panic either parser;
+///   * bounds — anything over 32 KiB (link) or 8 KiB (peer) is refused even when validly built;
+///   * charset — an empty invite or one with control/whitespace bytes is always refused;
+///   * roundtrip — every well-formed link encodes and re-parses to itself.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    const LINK_CAP: usize = 32 * 1024;
+    const PEER_CAP: usize = 8 * 1024;
+
+    prop_compose! {
+        fn bb_endpoint_id()(raw in any::<[u8; 32]>()) -> EndpointId {
+            SecretKey::from_bytes(&raw).public()
+        }
+    }
+
+    prop_compose! {
+        fn bb_invite()(s in "[a-zA-Z0-9_\\-]{1,24}") -> String { s }
+    }
+
+    prop_compose! {
+        fn bb_link()(id in bb_endpoint_id(),
+                     invite in bb_invite(),
+                     transport in prop_oneof![Just(None), Just(Some(Transport::Local)), Just(Some(Transport::Iroh))],
+                     bound in any::<bool>(),
+                     hosts in proptest::collection::vec(bb_endpoint_id(), 0..=5))
+                    -> Link {
+            Link {
+                addr: EndpointAddr::new(id),
+                invite,
+                transport,
+                bound,
+                hosts: hosts.iter().map(|h| EndpointAddr::new(*h)).collect(),
+            }
+        }
+    }
+
+    fn cfg() -> ProptestConfig {
+        ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }
+    }
+
+    #[test]
+    fn link_and_peer_parsing_is_total_bounded_and_clean() {
+        // Totality: arbitrary bytes-as-chars never panic either parser.
+        let any_text = proptest::string::string_regex("[\\x00-\\xff]{0,256}").unwrap();
+        proptest!(cfg(), |(s in any_text)| {
+            let _ = Link::parse(&s);
+            let _ = decode_peer(&s);
+        });
+
+        // Metamorphic roundtrip: encode(parse(x)) == x for well-formed links.
+        proptest!(cfg(), |(link in bb_link())| {
+            let reparsed = Link::parse(&link.encode()).expect("own encoding must parse");
+            prop_assert_eq!(reparsed, link, "encode/parse roundtrip changed the link");
+        });
+
+        // Bounds: oversized-but-otherwise-valid input is refused.
+        let link_pad = LINK_CAP..(LINK_CAP + 4096);
+        let peer_pad = PEER_CAP..(PEER_CAP + 1024);
+        proptest!(cfg(), |(link in bb_link(), pad in link_pad, ppad in peer_pad)| {
+            let big_invite = format!("{}{}", link.invite, "A".repeat(pad));
+            let big_link = format!("playbox://{}#{}", &link.encode()[10..].split('#').next().unwrap_or(""), big_invite);
+            prop_assert!(Link::parse(&big_link).is_err(), "a {LINK_CAP}+-byte link must be refused");
+            let id = EndpointId::from_bytes(&[9u8; 32]).expect("fixed id");
+            let json = serde_json::to_vec(&EndpointAddr::new(id)).expect("addr serializes");
+            let mut padded = vec![b' '; ppad];
+            padded.extend_from_slice(&json);
+            let big_peer = B64.encode(padded);
+            prop_assert!(big_peer.len() > PEER_CAP && decode_peer(&big_peer).is_err(),
+                "a {PEER_CAP}+-byte peer address must be refused");
+        });
+
+        // Charset: control/whitespace/empty invites are refused on an otherwise valid link.
+        let bad_char = prop_oneof![
+            Just('\n'),
+            Just('\r'),
+            Just('\t'),
+            Just(' '),
+            Just('\x07'),
+            Just('\x00')
+        ];
+        let positions = 0usize..24;
+        proptest!(cfg(), |(link in bb_link(), bad in bad_char, pos in positions)| {
+            let mut inv: Vec<char> = link.invite.chars().collect();
+            inv.insert(pos.min(inv.len()), bad);
+            let broken: String = inv.into_iter().collect();
+            let body = link.encode();
+            let body = body.split('#').next().unwrap_or("");
+            let s = format!("{body}#{broken}");
+            prop_assert!(Link::parse(&s).is_err(), "invite with {:?} must be refused", bad);
+            prop_assert!(Link::parse(&format!("{body}#")).is_err(), "empty invite must be refused");
+        });
+    }
+}
