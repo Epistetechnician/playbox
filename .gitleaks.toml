@@ -3,10 +3,29 @@
 useDefault = true
 
 [allowlist]
-description = "signed-message test vectors and public Ed25519 host_key fields in 5-gate bundles"
+description = "signed-message test vectors, immutable evidence hashes, public-key fixtures, and fixed non-secret test inputs"
+regexTarget = "line"
 paths = [
   '''ui/tests/launch_vector\.txt''',
+  '''ui/tests/card_vector\.txt''',
+  '''crates/playbox-core/tests/fixtures/confidential-space/token\.jwt''',
   '''docs/reports/playbox-security20-5gate-bundle\.json''',
   '''docs/reports/playbox-swe50-5gate-bundle\.json''',
   '''docs/reports/playbox-verified-eval-5gate-bundle-3da4be1ab\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-pilot-q17-s32-pre-fix/atlas-code-shard-summary\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q17-s32-diverse/atlas-code-shard-summary\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q17-s32-diverse/train-eval\.log''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q17-s64-diverse/atlas-code-shard-summary\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q17-s64-diverse/train-eval\.log''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q17-s64-pre-fix/atlas-code-shard-summary\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q4-s64-diverse/atlas-code-shard-summary\.json''',
+  '''docs/reports/fleet-w1-atlaskv-l4/atlas-q4-s64-diverse/train-eval\.log''',
+  '''docs/f3/pilot/receipts\.jsonl''',
+  '''docs/f3/pilot/receipts_partial\.jsonl''',
+  '''docs/f3/dry_run_climbmix/receipts\.jsonl''',
+  '''steer/results/hindsight_observations_gptoss\.json''',
+]
+regexes = [
+  '''key:\s*Ed25519PrivateKey\s*\|\s*None''',
+  '''key,\s*"0123456789abcdef"''',
 ]
