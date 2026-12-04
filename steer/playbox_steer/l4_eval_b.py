@@ -70,15 +70,15 @@ def mapped_edge_nll(su, bt, pk, pv, rk, rv, edge_k: int | None = None, only_firs
 
 
 @torch.no_grad()
-def run(ckpt: str, seeds=(5, 6, 7), draws: int = 15, log=print, edge_k: int | None = None) -> dict:
+def run(ckpt: str, seeds=(5, 6, 7), draws: int = 15, log=print, edge_k: int | None = None, dtype=torch.float32) -> dict:
     t0 = time.time()
     ck = torch.load(ckpt, map_location="cpu")
     is_v2 = "v2" in ck
     if is_v2:
         from . import l4_swat_v2 as V
-        su = V.load_mapper(ck, dtype=torch.float32)
+        su = V.load_mapper(ck, dtype=dtype)
     else:
-        su = S.load_mapper(ckpt, dtype=torch.float32)
+        su = S.load_mapper(ckpt, dtype=dtype)
     del ck
     su.mapper.eval()
     names = list(FIT_TOPICS)
@@ -103,7 +103,7 @@ def run(ckpt: str, seeds=(5, 6, 7), draws: int = 15, log=print, edge_k: int | No
                     row["edge_only"] = mapped_edge_nll(su, bt, mapped[0], mapped[1], own[0], own[1], ek, only_first=True)
                 rows.append(row)
         log(f"seed {seed}: {len(rows)} items [{time.time() - t0:.0f}s]", flush=True)
-    out = {"ckpt": ckpt, "draw_seeds": list(seeds), "draws_per_topic": draws, "topics": len(names), "n_items": len(rows)}
+    out = {"ckpt": ckpt, "draw_seeds": list(seeds), "draws_per_topic": draws, "topics": len(names), "n_items": len(rows), "eval_dtype": str(dtype)}
     conds = [c for c in CONDS if c in rows[0]]
     out["retention_pooled"] = {c: round(retention(rows, c), 4) for c in conds if c not in ("none", "own")}
     if "mapped_edge" in rows[0]:

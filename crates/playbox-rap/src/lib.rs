@@ -689,3 +689,75 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// Regression property tests for the bug bank (fix 0353647): `authorized` compared the bearer
+/// token without first refusing an empty configured token, so a host configured with an empty or
+/// whitespace-only token authenticated ANY caller that sent matching whitespace — an auth bypass.
+/// Properties (security invariant + metamorphic):
+///   * an empty/whitespace-only configured token NEVER authorizes, for every header shape;
+///   * a non-empty token authorizes exactly the exact `Bearer <token>` header and nothing else.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn bb_server(tag: u64) -> Server {
+        let dir = std::env::temp_dir().join(format!("playbox-rap-bugbank-{tag:x}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let srv = Server::new(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        srv
+    }
+
+    fn header_with(token: &str) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        if let Ok(v) = format!("Bearer {token}").parse() {
+            h.insert(header::AUTHORIZATION, v);
+        }
+        h
+    }
+
+    #[test]
+    fn empty_configured_token_never_authorizes() {
+        let ws_only = proptest::string::string_regex("[ \t]{0,8}").unwrap();
+        let noise = proptest::string::string_regex("[ -~]{0,32}").unwrap();
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            cases: 64,
+            ..ProptestConfig::default()
+        }, |(x in (ws_only, noise, any::<u64>()))| {
+            let (token, junk, tag) = x;
+            let rap = Rap::new(bb_server(tag), token.clone(), vec![], "http://127.0.0.1:0".into());
+            let exact = header_with(&token);
+            prop_assert!(!authorized(&rap, &exact),
+                "whitespace-only token {:?} must never authenticate, even exact-match", token);
+            // Even a header carrying real-looking key material must not authorize.
+            let mut forged = HeaderMap::new();
+            if let Ok(v) = format!("Bearer x{junk}").parse() {
+                forged.insert(header::AUTHORIZATION, v);
+                prop_assert!(!authorized(&rap, &forged),
+                    "whitespace-only token must not authenticate any bearer value");
+            }
+        });
+
+        let real_token = proptest::string::string_regex("[a-zA-Z0-9_\\-]{1,32}").unwrap();
+        let wrong_token = proptest::string::string_regex("[a-zA-Z0-9_\\-]{1,32}").unwrap();
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            cases: 64,
+            ..ProptestConfig::default()
+        }, |(x in (real_token, wrong_token, any::<u64>()))| {
+            let (token, wrong, tag) = x;
+            let rap = Rap::new(bb_server(tag), token.clone(), vec![], "http://127.0.0.1:0".into());
+            prop_assert!(authorized(&rap, &header_with(&token)),
+                "the exact bearer token must authenticate");
+            if wrong != token {
+                prop_assert!(!authorized(&rap, &header_with(&wrong)),
+                    "a different bearer token must not authenticate");
+            }
+            prop_assert!(!authorized(&rap, &HeaderMap::new()),
+                "a missing Authorization header must not authenticate");
+        });
+    }
+}

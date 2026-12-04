@@ -118,6 +118,7 @@ pub(crate) struct RoomHandler {
     pub(crate) latent: Arc<latent::Mailbox>,
     pub(crate) caps: Arc<capabilities::Engine>,
     pub(crate) convs: Arc<conversations::Book>,
+    pub(crate) leases: Arc<crate::leases::LeaseBook>,
     /// Persistent per-member worktrees for stateful `keep = true` sessions, keyed by authenticated `EndpointId`.
     pub(crate) sessions: SessionMap,
     /// Fresh nonces issued by `playbox.JoinChallenge` for mutual guest attestation, keyed by peer.
@@ -1367,6 +1368,89 @@ impl RoomHandler {
             Some(Op::CheckpointList { id }) => {
                 return reply(self.checkpoint_list(id.as_deref()).to_string());
             }
+            Some(Op::LeaseClaim {
+                scope,
+                branch,
+                frontier,
+                ttl_secs,
+                summary,
+            }) => {
+                return match self.lease_claim(
+                    &from.to_string(),
+                    &scope,
+                    branch.as_deref(),
+                    frontier.as_deref(),
+                    ttl_secs,
+                    summary.as_deref(),
+                ) {
+                    Ok(v) => reply(v.to_string()),
+                    Err(e) => reply(OpError::failed(e).body()),
+                };
+            }
+            Some(Op::LeaseRenew { target, ttl_secs }) => {
+                return match self.lease_renew(&from.to_string(), &target, ttl_secs) {
+                    Ok(v) => reply(v.to_string()),
+                    Err(e) => reply(OpError::failed(e).body()),
+                };
+            }
+            Some(Op::LeaseRelease {
+                target,
+                outcome,
+                reason,
+                close_verdict,
+                evidence,
+            }) => {
+                return match self.lease_release(
+                    &from.to_string(),
+                    &target,
+                    outcome.as_deref(),
+                    reason.as_deref(),
+                    close_verdict.as_deref(),
+                    evidence.as_deref(),
+                ) {
+                    Ok(v) => reply(v.to_string()),
+                    Err(e) => reply(OpError::failed(e).body()),
+                };
+            }
+            Some(Op::LeaseList { include_inactive }) => {
+                return reply(self.lease_list(include_inactive).to_string());
+            }
+            Some(Op::SpaceClose {
+                scope,
+                verdict,
+                evidence,
+                frontier,
+            }) => {
+                return match self.space_close(
+                    &from.to_string(),
+                    &scope,
+                    &verdict,
+                    &evidence,
+                    frontier.as_deref(),
+                ) {
+                    Ok(v) => reply(v.to_string()),
+                    Err(e) => reply(OpError::failed(e).body()),
+                };
+            }
+            Some(Op::FrontierAdvance {
+                frontier,
+                winning_branch,
+                winning_scope,
+                close_scope,
+                note,
+            }) => {
+                return match self.advance_frontier(
+                    &from.to_string(),
+                    &frontier,
+                    winning_branch.as_deref(),
+                    winning_scope.as_deref(),
+                    close_scope,
+                    note.as_deref(),
+                ) {
+                    Ok(v) => reply(v.to_string()),
+                    Err(e) => reply(OpError::failed(e).body()),
+                };
+            }
             // Handled in `route`, which has the grant it needs to authorize the specifics.
             Some(Op::Steer { .. } | Op::Handoff { .. }) => return reply("steering is handled by the router".into()),
             Some(Op::Latent) => {
@@ -1592,6 +1676,9 @@ impl RoomHandler {
     async fn push(&self, from: EndpointId, branch: &str, bundle: Option<&[u8]>) -> Result<Task> {
         let repo = self.repo()?;
         let branch = playbox_git::check_name(branch).map_err(|e| refuse(format!("{e:#}")))?;
+        self.leases
+            .check_push(&from.to_string(), branch, crate::chat::now_ms())
+            .map_err(refuse)?;
         let bundle = bundle
             .ok_or_else(|| refuse("push needs the git bundle as a raw part of the message"))?;
         {
@@ -2231,6 +2318,204 @@ impl RoomHandler {
                 .collect(),
         };
         json!({ "checkpoints": list })
+    }
+
+    pub(crate) fn lease_claim(
+        &self,
+        owner: &str,
+        scope: &str,
+        branch: Option<&str>,
+        frontier: Option<&str>,
+        ttl_secs: Option<u64>,
+        summary: Option<&str>,
+    ) -> std::result::Result<Value, String> {
+        let now = crate::chat::now_ms();
+        let res = self
+            .leases
+            .claim(owner, scope, branch, frontier, ttl_secs, summary, now);
+        match &res {
+            Ok(out) => {
+                self.audit.record(
+                    "lease_claimed",
+                    Some(owner),
+                    json!({
+                        "ok": true,
+                        "lease_id": out.lease.id,
+                        "scope": out.lease.scope,
+                        "branch": out.lease.branch,
+                        "frontier": out.lease.frontier,
+                        "ttl_secs": out.lease.ttl_secs,
+                        "expires_ms": out.lease.expires_ms,
+                        "renewed": out.renewed,
+                    }),
+                );
+            }
+            Err(e) => {
+                self.audit.record(
+                    "lease_claimed",
+                    Some(owner),
+                    json!({
+                        "ok": false,
+                        "scope": audit::clip(scope),
+                        "branch": branch.map(audit::clip),
+                        "reason": audit::clip(e),
+                    }),
+                );
+            }
+        }
+        res.map(|out| json!(out))
+    }
+
+    pub(crate) fn lease_renew(
+        &self,
+        owner: &str,
+        target: &str,
+        ttl_secs: Option<u64>,
+    ) -> std::result::Result<Value, String> {
+        let now = crate::chat::now_ms();
+        let res = self.leases.renew(owner, target, ttl_secs, now);
+        match &res {
+            Ok(lease) => {
+                self.audit.record(
+                    "lease_renewed",
+                    Some(owner),
+                    json!({
+                        "ok": true,
+                        "lease_id": lease.id,
+                        "scope": lease.scope,
+                        "expires_ms": lease.expires_ms,
+                        "ttl_secs": lease.ttl_secs,
+                    }),
+                );
+            }
+            Err(e) => {
+                self.audit.record(
+                    "lease_renewed",
+                    Some(owner),
+                    json!({
+                        "ok": false,
+                        "target": audit::clip(target),
+                        "reason": audit::clip(e),
+                    }),
+                );
+            }
+        }
+        res.map(|lease| json!({ "lease": lease }))
+    }
+
+    pub(crate) fn lease_release(
+        &self,
+        owner: &str,
+        target: &str,
+        outcome: Option<&str>,
+        reason: Option<&str>,
+        close_verdict: Option<&str>,
+        evidence: Option<&str>,
+    ) -> std::result::Result<Value, String> {
+        let now = crate::chat::now_ms();
+        let res = self
+            .leases
+            .release(owner, target, outcome, reason, close_verdict, evidence, now);
+        if let Ok(out) = &res {
+            self.audit.record(
+                "lease_released",
+                Some(owner),
+                json!({
+                    "ok": true,
+                    "lease_id": out.lease.id,
+                    "scope": out.lease.scope,
+                    "status": out.lease.status,
+                    "closed_verdict": out.closed.as_ref().map(|c| c.verdict.as_str()),
+                }),
+            );
+        }
+        res.map(|out| json!(out))
+    }
+
+    pub(crate) fn lease_list(&self, include_inactive: bool) -> Value {
+        self.leases
+            .snapshot(include_inactive, crate::chat::now_ms())
+    }
+
+    pub(crate) fn space_close(
+        &self,
+        actor: &str,
+        scope: &str,
+        verdict: &str,
+        evidence: &str,
+        frontier: Option<&str>,
+    ) -> std::result::Result<Value, String> {
+        let now = crate::chat::now_ms();
+        let res = self
+            .leases
+            .close_space(actor, scope, verdict, evidence, frontier, now);
+        if let Ok(out) = &res {
+            let invalidated_scopes: Vec<&str> =
+                out.invalidated.iter().map(|l| l.scope.as_str()).collect();
+            let invalidated_owners: Vec<&str> =
+                out.invalidated.iter().map(|l| l.owner.as_str()).collect();
+            self.audit.record(
+                "space_closed",
+                Some(actor),
+                json!({
+                    "ok": true,
+                    "scope": out.closed.scope,
+                    "verdict": out.closed.verdict,
+                    "evidence": audit::clip(&out.closed.evidence),
+                    "frontier": out.closed.frontier,
+                    "invalidated": invalidated_scopes,
+                    "invalidated_owners": invalidated_owners,
+                }),
+            );
+        }
+        res.map(|out| json!(out))
+    }
+
+    pub(crate) fn advance_frontier(
+        &self,
+        actor: &str,
+        frontier: &str,
+        winning_branch: Option<&str>,
+        winning_scope: Option<&str>,
+        close_scope: bool,
+        note: Option<&str>,
+    ) -> std::result::Result<Value, String> {
+        let now = crate::chat::now_ms();
+        let res = self.leases.advance_frontier(
+            actor,
+            frontier,
+            winning_branch,
+            winning_scope,
+            close_scope,
+            note,
+            now,
+        );
+        if let Ok(out) = &res {
+            let inv_branches: Vec<String> = out
+                .invalidated
+                .iter()
+                .filter_map(|l| l.branch.clone())
+                .collect();
+            let inv_scopes: Vec<&str> = out.invalidated.iter().map(|l| l.scope.as_str()).collect();
+            let inv_owners: Vec<&str> = out.invalidated.iter().map(|l| l.owner.as_str()).collect();
+            self.audit.record(
+                "frontier_advanced",
+                Some(actor),
+                json!({
+                    "ok": true,
+                    "frontier": out.frontier.frontier,
+                    "generation": out.frontier.generation,
+                    "winning_branch": winning_branch.map(audit::clip),
+                    "winning_scope": winning_scope.map(audit::clip),
+                    "completed_count": out.completed.len(),
+                    "invalidated_count": out.invalidated.len(),
+                    "invalidated_scopes": inv_scopes,
+                    "invalidated_branches": inv_branches,
+                    "invalidated_owners": inv_owners,
+                }),
+            );
+        }
+        res.map(|out| json!(out))
     }
 
     /// Answer one request. The flag says whether the caller proved itself (a valid invite or grant),

@@ -22,6 +22,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -112,7 +113,29 @@ def review(playbox: str, repo: Path, verb: str, ref: str) -> None:
         raise RuntimeError(f"playbox review {verb} {ref}: {(r.stdout + r.stderr).strip()}")
 
 
-def handle(work: Path, repo: Path, playbox: str, ref: str, head: str, log) -> dict | None:
+def _room_call(playbox: str, room_home: Path | None, tool: str, args: dict, log) -> None:
+    if room_home is None:
+        return
+    env = dict(os.environ, PLAYBOX_HOME=str(room_home))
+    r = subprocess.run(
+        [playbox, "call", tool, "--json", json.dumps(args)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if r.returncode != 0:
+        log(f"room coordination notice ({tool}): {(r.stdout + r.stderr).strip()[:200]}")
+
+
+def handle(
+    work: Path,
+    repo: Path,
+    playbox: str,
+    ref: str,
+    head: str,
+    log,
+    room_home: Path | None = None,
+) -> dict | None:
     member, branch = ref[len(PENDING):].split("/", 1)
     author = f"{member[:8]}/{branch}"
     seen = _load_seen_ast(work)
@@ -136,8 +159,34 @@ def handle(work: Path, repo: Path, playbox: str, ref: str, head: str, log) -> di
         tip = harness.sha256_bytes(blob(repo, f"refs/heads/main:{CANDIDATE}"))
         if tip != front:
             raise RuntimeError("main's candidate.py is not the harness frontier; stopping rather than drifting")
+        new_main = git(repo, "rev-parse", "refs/heads/main")
+        _room_call(
+            playbox,
+            room_home,
+            "frontier_advance",
+            {
+                "frontier": new_main,
+                "winning_branch": branch,
+                "winning_scope": f"ast/{cand_key[:16]}" if cand_key else branch,
+                "close_scope": True,
+                "note": f"promoted {author} (frontier {front[:12]})",
+            },
+            log,
+        )
     else:
         review(playbox, repo, "reject", ref)
+        if cand_key is not None:
+            _room_call(
+                playbox,
+                room_home,
+                "space_close",
+                {
+                    "scope": f"ast/{cand_key[:16]}",
+                    "verdict": "dead_end",
+                    "evidence": f"{author}: verdict={body['verdict']}",
+                },
+                log,
+            )
     return body
 
 
@@ -146,11 +195,13 @@ def main() -> int:
     ap.add_argument("--work", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--playbox", required=True)
+    ap.add_argument("--room-home", help="optional PLAYBOX_HOME for broadcasting frontier_advance and space_close")
     ap.add_argument("--stop-file", help="finish once this file exists and no push is pending")
     ap.add_argument("--reveal", action="store_true", help="open the holdout when done")
     ap.add_argument("--poll", type=float, default=0.5)
     a = ap.parse_args()
     work, repo = Path(a.work).resolve(), Path(a.repo).resolve()
+    room_home = Path(a.room_home).resolve() if a.room_home else None
     log = lambda s: print(s, flush=True)  # noqa: E731
     if not (work / "state.json").exists():
         harness.init(work, log=log)
@@ -163,7 +214,7 @@ def main() -> int:
     while True:
         queue = pending(repo)
         for ref, head in queue:
-            handle(work, repo, a.playbox, ref, head, log)
+            handle(work, repo, a.playbox, ref, head, log, room_home=room_home)
         if not queue and a.stop_file and Path(a.stop_file).exists():
             break
         time.sleep(a.poll)

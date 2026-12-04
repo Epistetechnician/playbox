@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Single source of truth for "is this repo healthy". CI runs exactly this; so does the pre-push hook.
+# Fast path (HYGIENE_FULL=0) is lint only; full path adds tests. Edit freely, keep it deterministic.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PY="${PYTHON:-python3}"
+
+[ -f scripts/check_frozen.py ] && "$PY" scripts/check_frozen.py
+
+if command -v ruff >/dev/null; then
+  [ -f ruff.toml ] || [ -f .ruff.toml ] || grep -q '\[tool.ruff' pyproject.toml 2>/dev/null && ruff check --no-cache .
+fi
+
+if [ "${HYGIENE_FULL:-1}" = "1" ]; then
+  if command -v cargo >/dev/null; then
+    cargo test -p playbox-net --test latent --quiet
+  fi
+  if [ -d steer/tests ]; then
+    STEER_PY="${STEER_PYTHON:-$PY}"
+    [ -x steer/.venv/bin/python ] && STEER_PY="steer/.venv/bin/python"
+    PYTHONPATH=steer "$STEER_PY" -m pytest --noconftest -q steer/tests/test_l4_echelon_hub.py
+  fi
+fi
+echo "check ok"

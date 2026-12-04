@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+custody-core = { path = "../custody-core" }
 blake3.workspace = true
 ed25519-dalek.workspace = true
 thiserror.workspace = true
@@ -22,7 +23,10 @@ getrandom = { version = "0.4", features = ["sys_rng"] }
 base64 = "0.23"
 serde_json = "1"
 fips204 = { version = "0.5.0", default-features = false, features = ["ml-dsa-65", "default-rng"] }
-fips205 = { version = "0.5.0", default-features = false, features = ["slh-dsa-sha2-128f", "default-rng"] }
+fips205 = { version = "0.5.0", default-features = false, features = ["slh-dsa-sha2-128f", "slh-dsa-sha2-256f", "default-rng"] }
+
+[dev-dependencies]
+proptest = "1"
 
 [lints]
 workspace = true

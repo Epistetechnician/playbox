@@ -1,0 +1,70 @@
+{
+  "manifest": "w1-p3a-preregistration",
+  "agent_id": "W1-P3A",
+  "created_at_utc": "2026-12-03T17:39:48Z",
+  "node_id": "devin-box",
+  "claim_ceiling": "CrossAgentReproduction",
+  "compute_policy": {
+    "provider": "devin-cloud-cpu",
+    "gpu": "none",
+    "max_usd": 0,
+    "paid_cloud_gpu": "forbidden"
+  },
+  "raw_trace_hygiene": {
+    "raw_traces_or_keys_in_git": false,
+    "required_local_permissions": "0700",
+    "git_commits_limited_to": ["signed manifests", "digests", "aggregates", "source and tests"]
+  },
+  "preregistered_gates": [
+    {
+      "id": "playbox_workspace_tests",
+      "command": "cargo test --workspace",
+      "repo": "Epistetechnician/playbox",
+      "pass_threshold": "100% of tests pass; zero failures"
+    },
+    {
+      "id": "playbox_t3_five_gate_bundle",
+      "command": "cargo test -p playbox-cli published_t3_confidential_space_bundle_verifies_offline -- --exact",
+      "repo": "Epistetechnician/playbox",
+      "pass_threshold": "published T3 5-gate bundle verifies offline with ok=true, signed=true, pq_signed=true, achieved_tier=T3, enforced_gates_count=5, claims_full_84_permf=false, bundle_digest=206e4ad33be0bcf42a5f7ce268d7ba504bd86b58302fd005000b51b1683f617f"
+    },
+    {
+      "id": "formasec_workspace_tests",
+      "command": "cargo test --workspace",
+      "repo": "Epistetechnician/formasec/kernel",
+      "pass_threshold": "100% of tests pass; zero failures"
+    },
+    {
+      "id": "formasec_committed_golden_admissions",
+      "command": "cargo test --release admission_matches_python_reference_including_receipts -- --exact",
+      "repo": "Epistetechnician/formasec/kernel",
+      "pass_threshold": "all committed admission fixture cases match exactly, including receipt JSON and receipt id bytes"
+    },
+    {
+      "id": "formasec_135_differential_admissions",
+      "command": "cd search && python3 -m unittest tests.test_m2.M2.test_full_python_rust_identical_including_receipts",
+      "repo": "Epistetechnician/formasec",
+      "pass_threshold": "135/135 Python-vs-Rust admission cases have zero differences in admitted, reason, and receipt"
+    },
+    {
+      "id": "python_custody_verify_parity",
+      "command": "python3 parity test invoking the custody-verify binary",
+      "repo": "Epistetechnician/formasec",
+      "pass_threshold": "Python-computed canonical SHA-256 receipt/component digests are byte-identical to custody-verify output for every parity vector; zero mismatches"
+    },
+    {
+      "id": "frozen_manifest_digests",
+      "command": "golden and published-bundle verification",
+      "repo": "both",
+      "pass_threshold": "no frozen historical manifest, receipt, component, or bundle digest changes; if divergence is unavoidable, a custody-v2 plus v1 verifier adapter must preserve v1 byte identity"
+    }
+  ],
+  "null_result_policy": "Null, failed, and negative parity results must be reported with equal prominence to positive results. Thresholds may not be retuned after eval data is observed.",
+  "schema_inventory_baseline": {
+    "playbox": "Multiple custody formats: BLAKE3/Ed25519 text records; BLAKE3 hash-chained history and RoomLog; SHA-256 canonical-JSON run receipts and 5-gate bundles; Ed25519+ML-DSA-65 plus optional SLH-DSA signatures.",
+    "formasec": "SHA-256 over compact serde_json/Python canonical JSON for component, spec, policy, and receipt identities; separate prev+canonical-body hash chain; no signatures or Merkle proofs in admission receipts.",
+    "caduceus": "Strict ASCII canonical JSON (sorted keys, no floats), domain digest sha256(domain||0x00||canonical), digest-chained ledger, RFC 9162 SHA-256 Merkle inclusion/consistency proofs, unsigned local witness.",
+    "holdout-ledger": "SHA-256 rolling hash chain initialized from ledger/v1/n/delta and updated as sha256(head||compact-json-[bits,verdict]); floats are part of the schema; no signatures or Merkle proofs.",
+    "security-alignment-os-maintenance": "serde_json compact canonical bytes and SHA-256 digests for kernel journals and custody/claim records; Ed25519-signed capability/execution receipts; descriptor-relative local custody verification; no ML-DSA or Merkle implementation in the inspected custody path."
+  }
+}

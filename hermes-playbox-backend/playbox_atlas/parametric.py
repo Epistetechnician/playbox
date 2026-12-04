@@ -30,12 +30,17 @@ ADAPTER_DOMAIN = b"playbox.atlaskv_adapter.v1\n"
 def _import_torch_and_transformers():
     import torch
 
-    orig_ver = _im.version
     try:
-        _im.version = lambda pkg: "1.9.0" if pkg == "huggingface-hub" else orig_ver(pkg)
         import transformers
-    finally:
-        _im.version = orig_ver
+    except ImportError as exc:
+        if "huggingface-hub" not in str(exc):
+            raise
+        orig_ver = _im.version
+        try:
+            _im.version = lambda pkg: "1.9.0" if pkg == "huggingface-hub" else orig_ver(pkg)
+            import transformers
+        finally:
+            _im.version = orig_ver
     return torch, transformers
 
 
@@ -190,7 +195,7 @@ class TrainedKVProjectionAdapter:
 
             def _resample(self, li: int, kf: object, vf: object):
                 b, h, s, d = kf.shape
-                if self.m_slots is None or s <= self.m_slots:
+                if self.m_slots is None:
                     return kf, vf
                 m = self.m_slots
                 k_proj = self.resamp_k[li](kf)
@@ -288,9 +293,14 @@ class ParametricAtlasKVEngine:
         self.transformers = transformers
         self.model_id = model_id
         if device is None:
-            device = "mps" if torch.backends.mps.is_available() else "cpu"
+            if torch.cuda.is_available():
+                device = "cuda"
+            elif torch.backends.mps.is_available():
+                device = "mps"
+            else:
+                device = "cpu"
         self.device = device
-        self.dtype = torch.float16 if device == "mps" else torch.float32
+        self.dtype = torch.float16 if device in ("cuda", "mps") else torch.float32
         self.tokenizer = transformers.AutoTokenizer.from_pretrained(model_id, local_files_only=local_files_only)
         self.model = transformers.AutoModelForCausalLM.from_pretrained(
             model_id,
@@ -302,6 +312,22 @@ class ParametricAtlasKVEngine:
             p.requires_grad_(False)
         self.projector = KBEncoderProjector(slots_per_cluster=slots_per_cluster)
         self.kv_adapter = kv_adapter.to(device).eval() if kv_adapter is not None else None
+
+    def close(self) -> None:
+        """Release model tensors and accelerator cache explicitly (subprocess exit also releases CUDA memory)."""
+        if hasattr(self, "model"):
+            self.model.to("cpu")
+            del self.model
+        self.kv_adapter = None
+        if self.device == "cuda" and self.torch.cuda.is_available():
+            self.torch.cuda.empty_cache()
+            self.torch.cuda.synchronize()
+
+    def __enter__(self) -> ParametricAtlasKVEngine:
+        return self
+
+    def __exit__(self, _exc_type, _exc, _tb) -> None:
+        self.close()
 
     def _backbone_and_layers(self):
         backbone = getattr(self.model, "model", self.model)
@@ -405,6 +431,68 @@ class ParametricAtlasKVEngine:
             ))
         return clusters, quarantined_dropped
 
+    def build_compressed_clusters(
+        self,
+        triples: Sequence[Triple],
+        compressor,
+        *,
+        max_triples_per_cluster: int = 12,
+    ) -> tuple[list[ParametricClusterKV], int, int]:
+        """Encode and immediately compress clusters one at a time, avoiding multi-GB raw KV residency.
+
+        `compressor` is either a trained adapter with `apply_to_clusters` or a callable mapping one
+        raw cluster to one compressed cluster. The fixed preamble remains uncompressed, matching
+        adapter application semantics. Returns `(clusters, quarantined_dropped, original_slots)`.
+        """
+        quarantined_dropped = 0
+        by_inter: dict[str, list[Triple]] = {}
+        for t in triples:
+            if t.trust not in TRUSTED_TIERS:
+                quarantined_dropped += 1
+                continue
+            by_inter.setdefault(t.inter_key, []).append(t)
+
+        clusters: list[ParametricClusterKV] = []
+        original_slots = 0
+        preamble_str = (
+            "Repository Knowledge Graph Facts:\n"
+            "[demo/sample.py]\n"
+            "- demo_fn [function] (demo/sample.py:42): Sample function.\n"
+            "Question: In which file path is `demo_fn` defined?\n"
+            "Answer (exact file path): demo/sample.py\n"
+            "Question: On what line number of `demo/sample.py` is `demo_fn` defined?\n"
+            "Answer: Line 42\n\n"
+        )
+        preamble_toks, preamble_slots, preamble_kv = self.encode_text_to_unrotated_kv(preamble_str)
+        original_slots += preamble_slots
+        clusters.append(ParametricClusterKV(
+            inter_key="__preamble__",
+            root_key="__preamble__",
+            text=preamble_str,
+            token_count=preamble_toks,
+            slot_count=preamble_slots,
+            layers_kv=preamble_kv,
+        ))
+
+        for inter_key in sorted(by_inter.keys()):
+            items = by_inter[inter_key][:max_triples_per_cluster]
+            root_key = items[0].root_key
+            lines = [f"- {t.entity} [{t.relation}] ({t.file}:{t.line}): {t.value}" for t in items]
+            block_text = f"[{inter_key}]\n" + "\n".join(lines) + "\n"
+            t_cnt, s_cnt, l_kv = self.encode_text_to_unrotated_kv(block_text)
+            original_slots += s_cnt
+            raw = ParametricClusterKV(inter_key, root_key, block_text, t_cnt, s_cnt, l_kv)
+            if hasattr(compressor, "apply_to_clusters"):
+                comp = compressor.apply_to_clusters([raw])[0]
+            else:
+                comp = compressor(raw)
+            clusters.append(comp)
+            del raw, l_kv
+        return clusters, quarantined_dropped, original_slots
+
+    def clear_adapter_training_cache(self) -> None:
+        self._adapter_training_cache = None
+
     def _layer_kv_spec(self) -> tuple[int, int, int]:
         _, layers, _ = self._backbone_and_layers()
         attn0 = layers[0].self_attn
@@ -442,7 +530,12 @@ class ParametricAtlasKVEngine:
                     kc = c.layers_kv[li][0].to(self.device)
                     vc = c.layers_kv[li][1].to(self.device)
                     if c.inter_key != "__preamble__":
-                        kc, vc = self.kv_adapter.project_layer(li, kc, vc)
+                        if self.kv_adapter.net.training and self.device == "cuda" and getattr(self, "checkpoint_adapter_training", True):
+                            kc, vc = torch.utils.checkpoint.checkpoint(
+                                self.kv_adapter.project_layer, li, kc, vc, use_reentrant=False
+                            )
+                        else:
+                            kc, vc = self.kv_adapter.project_layer(li, kc, vc)
                     k_parts.append(kc.to(self.dtype))
                     v_parts.append(vc.to(self.dtype))
                 k_cat = torch.cat(k_parts, dim=2)
@@ -477,6 +570,9 @@ class ParametricAtlasKVEngine:
         ce_weight: float = 1.0,
         top_clusters: int = 2,
         seed: int = 42,
+        cluster_triple_cap: int = 12,
+        train_batch_size: int = 1,
+        checkpoint_adapter: bool = True,
     ) -> tuple[TrainedKVProjectionAdapter, dict]:
         """Train a `TrainedKVProjectionAdapter` via CE + teacher-KL distillation over trusted train triples.
 
@@ -492,95 +588,171 @@ class ParametricAtlasKVEngine:
         rng = random.Random(seed)
         t0 = time.perf_counter()
 
-        idx = HiKVPIndex.build(train_triples)
-        raw_clusters, q_dropped = self.build_clusters(train_triples)
+        cache_key = hashlib.sha256(
+            json.dumps(
+                {
+                    "model_id": self.model_id,
+                    "top_clusters": int(top_clusters),
+                    "cluster_triple_cap": int(cluster_triple_cap),
+                    "triples": [t.to_dict() for t in train_triples],
+                    "examples": list(train_examples),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest()
+        prep_cache = getattr(self, "_adapter_training_cache", None)
+        if prep_cache is None or prep_cache.get("key") != cache_key:
+            idx = HiKVPIndex.build(train_triples)
+            raw_clusters, q_dropped = self.build_clusters(train_triples, max_triples_per_cluster=cluster_triple_cap)
+            prep_cache = {
+                "key": cache_key,
+                "idx": idx,
+                "raw_clusters": raw_clusters,
+                "q_dropped": q_dropped,
+                "prepared": None,
+            }
+            self._adapter_training_cache = prep_cache
+        idx = prep_cache["idx"]
+        raw_clusters = prep_cache["raw_clusters"]
+        q_dropped = int(prep_cache["q_dropped"])
 
         adapter = (
             self.kv_adapter
             if (self.kv_adapter is not None and self.kv_adapter.resampler_slots == resampler_slots)
             else self.create_kv_adapter(rank=rank, resampler_slots=resampler_slots)
         )
+        self.checkpoint_adapter_training = checkpoint_adapter
         adapter.to(self.device).train_mode()
         opt = torch.optim.AdamW(adapter.parameters(), lr=lr, weight_decay=weight_decay)
 
-        prepared = []
-        with torch.no_grad():
-            for ex in train_examples:
-                q_str = ex["q"]
-                qp = ex["query_prompt"]
-                tgt = ex["target"] + "\n"
-                q_ids = self.tokenizer(qp, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
-                t_ids = self.tokenizer(tgt, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
-                qt_ids = torch.cat([q_ids, t_ids], dim=1)
-                q_len = int(q_ids.shape[1])
-                t_len = int(t_ids.shape[1])
-                sel = select_hikvp_clusters(idx, raw_clusters, q_str, top_clusters=top_clusters)
+        if prep_cache.get("prepared") is None:
+            prepared = []
+            with torch.no_grad():
+                for ex in train_examples:
+                    q_str = ex["q"]
+                    qp = ex["query_prompt"]
+                    tgt = ex["target"] + "\n"
+                    q_ids = self.tokenizer(qp, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
+                    t_ids = self.tokenizer(tgt, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
+                    qt_ids = torch.cat([q_ids, t_ids], dim=1)
+                    q_len = int(q_ids.shape[1])
+                    t_len = int(t_ids.shape[1])
+                    sel = select_hikvp_clusters(idx, raw_clusters, q_str, top_clusters=top_clusters)
 
-                # Precompute teacher target-token logits from selected cluster text (matches query-time KB evidence):
-                teacher_ctx = "".join(c.text for c in sel) + "\n" + qp
-                tc_ids = self.tokenizer(teacher_ctx, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
-                tc_len = int(tc_ids.shape[1])
-                teacher_in = torch.cat([tc_ids, t_ids], dim=1)
-                t_out = self.model(input_ids=teacher_in, use_cache=False)
-                # Logits predicting t_ids are at indices [tc_len - 1 : tc_len - 1 + t_len]
-                teacher_logits = t_out.logits[:, tc_len - 1 : tc_len - 1 + t_len, :].float().detach().cpu()
+                    # Precompute teacher target-token logits from selected cluster text (matches query-time KB evidence):
+                    teacher_ctx = "".join(c.text for c in sel) + "\n" + qp
+                    tc_ids = self.tokenizer(teacher_ctx, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
+                    tc_len = int(tc_ids.shape[1])
+                    teacher_in = torch.cat([tc_ids, t_ids], dim=1)
+                    t_out = self.model(input_ids=teacher_in, use_cache=False)
+                    # Logits predicting t_ids are at indices [tc_len - 1 : tc_len - 1 + t_len]
+                    teacher_logits = t_out.logits[:, tc_len - 1 : tc_len - 1 + t_len, :].float().detach().cpu()
 
-                prepared.append({
-                    "sel": sel,
-                    "qt_ids": qt_ids,
-                    "t_ids": t_ids,
-                    "q_len": q_len,
-                    "t_len": t_len,
-                    "teacher_logits": teacher_logits,
-                })
+                    prepared.append({
+                        "sel": sel,
+                        "qt_ids": qt_ids,
+                        "t_ids": t_ids,
+                        "q_len": q_len,
+                        "t_len": t_len,
+                        "teacher_logits": teacher_logits,
+                    })
+            prep_cache["prepared"] = prepared
+        prepared = prep_cache["prepared"]
 
         epoch_losses: list[float] = []
-        total_steps = max(1, epochs * len(prepared))
+        steps_per_epoch = max(1, (len(prepared) + train_batch_size - 1) // train_batch_size)
+        total_steps = max(1, epochs * steps_per_epoch)
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=total_steps, eta_min=lr * 0.1)
 
         for _ep in range(epochs):
             order = list(range(len(prepared)))
             rng.shuffle(order)
-            ep_loss = 0.0
+            grouped: dict[int, list[int]] = {}
             for i in order:
-                item = prepared[i]
+                grouped.setdefault(len(prepared[i]["sel"]), []).append(i)
+            batches = []
+            for group in grouped.values():
+                batches.extend(group[j:j + train_batch_size] for j in range(0, len(group), train_batch_size))
+            rng.shuffle(batches)
+            ep_loss = 0.0
+            ep_ce = 0.0
+            ep_kl = 0.0
+            for batch_ids in batches:
+                batch_items = [prepared[i] for i in batch_ids]
                 opt.zero_grad(set_to_none=True)
-                cache, kb_slots = self.assemble_dynamic_cache(item["sel"], apply_live_adapter=True)
-                qt_ids = item["qt_ids"]
-                seq_len = int(qt_ids.shape[1])
-                pos = torch.arange(kb_slots, kb_slots + seq_len, device=self.device, dtype=torch.long).unsqueeze(0)
-                attn_mask = torch.ones((1, kb_slots + seq_len), device=self.device, dtype=torch.long)
+
+                caches = []
+                kb_slot_counts = []
+                for item in batch_items:
+                    cache_i, kb_i = self.assemble_dynamic_cache(item["sel"], apply_live_adapter=True)
+                    caches.append(cache_i)
+                    kb_slot_counts.append(kb_i)
+                if len(set(kb_slot_counts)) == 1 and len(batch_items) > 1:
+                    kb_slots = kb_slot_counts[0]
+                    cache = self.transformers.cache_utils.DynamicCache()
+                    for li in range(len(caches[0].layers)):
+                        k_batch = torch.cat([c.layers[li].keys for c in caches], dim=0)
+                        v_batch = torch.cat([c.layers[li].values for c in caches], dim=0)
+                        cache.update(k_batch, v_batch, li)
+                elif len(batch_items) == 1:
+                    cache, kb_slots = caches[0], kb_slot_counts[0]
+                else:
+                    raise ValueError("batched AtlasKV adapter training requires fixed-size resampler slots")
+
+                max_seq = max(int(item["qt_ids"].shape[1]) for item in batch_items)
+                bsz = len(batch_items)
+                pad_id = int(self.tokenizer.eos_token_id or 0)
+                qt_batch = torch.full((bsz, max_seq), pad_id, device=self.device, dtype=torch.long)
+                for bi, item in enumerate(batch_items):
+                    seq_i = int(item["qt_ids"].shape[1])
+                    qt_batch[bi, :seq_i] = item["qt_ids"][0]
+                pos = torch.arange(kb_slots, kb_slots + max_seq, device=self.device, dtype=torch.long).unsqueeze(0).expand(bsz, -1)
+                attn_mask = torch.ones((bsz, kb_slots + max_seq), device=self.device, dtype=torch.long)
+                for bi, item in enumerate(batch_items):
+                    seq_i = int(item["qt_ids"].shape[1])
+                    if seq_i < max_seq:
+                        attn_mask[bi, kb_slots + seq_i:] = 0
                 out = self.model(
-                    input_ids=qt_ids,
+                    input_ids=qt_batch,
                     attention_mask=attn_mask,
                     position_ids=pos,
                     past_key_values=cache,
                     use_cache=False,
                 )
-                q_len = item["q_len"]
-                t_len = item["t_len"]
-                pred_logits = out.logits[:, q_len - 1 : q_len - 1 + t_len, :].float()
-                targets = item["t_ids"].reshape(-1)
-                ce_loss = F.cross_entropy(pred_logits.reshape(-1, pred_logits.shape[-1]), targets)
 
-                if kl_weight > 0.0:
-                    t_log = item["teacher_logits"].to(self.device)
-                    temp = 2.0
-                    kl_loss = F.kl_div(
-                        F.log_softmax(pred_logits / temp, dim=-1),
-                        F.softmax(t_log / temp, dim=-1),
-                        reduction="batchmean",
-                    ) * (temp * temp)
-                    loss = ce_weight * ce_loss + kl_weight * kl_loss
-                else:
-                    loss = ce_weight * ce_loss
+                loss = None
+                for bi, item in enumerate(batch_items):
+                    q_len = item["q_len"]
+                    t_len = item["t_len"]
+                    pred_logits = out.logits[bi : bi + 1, q_len - 1 : q_len - 1 + t_len, :].float()
+                    targets = item["t_ids"].reshape(-1)
+                    ce_loss = F.cross_entropy(pred_logits.reshape(-1, pred_logits.shape[-1]), targets)
+                    ep_ce += float(ce_loss.item()) / max(1, len(batch_items))
+
+                    if kl_weight > 0.0:
+                        t_log = item["teacher_logits"].to(self.device)
+                        temp = 2.0
+                        kl_loss = F.kl_div(
+                            F.log_softmax(pred_logits / temp, dim=-1),
+                            F.softmax(t_log / temp, dim=-1),
+                            reduction="batchmean",
+                        ) * (temp * temp)
+                        ep_kl += float(kl_loss.item()) / max(1, len(batch_items))
+                        item_loss = ce_weight * ce_loss + kl_weight * kl_loss
+                    else:
+                        item_loss = ce_weight * ce_loss
+                    loss = item_loss if loss is None else loss + item_loss
+                loss = loss / max(1, len(batch_items))
 
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(adapter.parameters(), 1.0)
                 opt.step()
                 scheduler.step()
                 ep_loss += float(loss.item())
-            epoch_losses.append(round(ep_loss / max(1, len(prepared)), 4))
+            n_batches = (len(prepared) + train_batch_size - 1) // train_batch_size
+            epoch_losses.append(round(ep_loss / max(1, n_batches), 4))
+            print(json.dumps({"atlas_adapter_epoch": len(epoch_losses), "epochs": epochs, "loss": epoch_losses[-1], "ce": round(ep_ce / max(1, n_batches), 4), "kl": round(ep_kl / max(1, n_batches), 4), "elapsed_s": round(time.perf_counter() - t0, 1)}), flush=True)
 
         adapter.eval()
         self.kv_adapter = adapter
@@ -589,7 +761,13 @@ class ParametricAtlasKVEngine:
             "rank": rank,
             "resampler_slots": resampler_slots,
             "epochs": epochs,
+            "lr": lr,
+            "seed": seed,
             "train_examples": len(prepared),
+            "train_cache_key": cache_key,
+            "train_batch_size": train_batch_size,
+            "checkpoint_adapter": checkpoint_adapter,
+            "cluster_triple_cap": cluster_triple_cap,
             "quarantined_dropped_in_train": q_dropped,
             "loss_first_epoch": epoch_losses[0] if epoch_losses else None,
             "loss_last_epoch": epoch_losses[-1] if epoch_losses else None,

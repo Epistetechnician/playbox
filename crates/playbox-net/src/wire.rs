@@ -267,6 +267,62 @@ pub enum Op {
     },
     /// Read the room's live policy guardrails and real-time budget burn.
     PolicyGet,
+    /// Claim a TTL work lease on a scope/lemma/branch anchored to the current frontier.
+    LeaseClaim {
+        scope: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frontier: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_secs: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        summary: Option<String>,
+    },
+    /// Renew an active work lease (owner-only; fails if frontier advanced or TTL expired).
+    LeaseRenew {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ttl_secs: Option<u64>,
+    },
+    /// Release or complete an active work lease, optionally closing the search space.
+    LeaseRelease {
+        target: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        close_verdict: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        evidence: Option<String>,
+    },
+    /// List active leases, closed search spaces, and current frontier state.
+    LeaseList {
+        #[serde(default)]
+        include_inactive: bool,
+    },
+    /// Mark a search space as closed (`proved`, `disproved`, `exhausted`, `dead_end`, `superseded`).
+    SpaceClose {
+        scope: String,
+        verdict: String,
+        #[serde(default)]
+        evidence: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        frontier: Option<String>,
+    },
+    /// Advance the room's frontier and invalidate all active leases anchored to older frontiers.
+    FrontierAdvance {
+        frontier: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        winning_branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        winning_scope: Option<String>,
+        #[serde(default)]
+        close_scope: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
 }
 
 impl Op {
@@ -276,7 +332,7 @@ impl Op {
         match self {
             Op::Echo { .. } => "echo",
             Op::Pull { .. } => "pull",
-            Op::Push { .. } => "push",
+            Op::Push { .. } | Op::FrontierAdvance { .. } => "push",
             Op::Run { .. } | Op::Replay { run: true, .. } => "run",
             Op::Steer { probe: false, .. } => "steer",
             Op::Steer { probe: true, .. } => "steer_probe",
@@ -301,7 +357,12 @@ impl Op {
             | Op::Replay { run: false, .. }
             | Op::CheckpointPut { .. }
             | Op::CheckpointList { .. }
-            | Op::PolicyGet => "echo",
+            | Op::PolicyGet
+            | Op::LeaseClaim { .. }
+            | Op::LeaseRenew { .. }
+            | Op::LeaseRelease { .. }
+            | Op::LeaseList { .. }
+            | Op::SpaceClose { .. } => "echo",
         }
     }
 

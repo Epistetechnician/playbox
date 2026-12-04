@@ -27,9 +27,12 @@ ap.add_argument("--loss", choices=("kl", "nll"), default="kl")
 ap.add_argument("--key-weight", type=float, default=2.0)
 ap.add_argument("--edge-k", type=int, default=4)
 ap.add_argument("--ridge-batches", type=int, default=160)
+ap.add_argument("--dtype", choices=("float32", "float16", "bfloat16"), default="bfloat16")
+ap.add_argument("--sender-4bit", action="store_true")
 a = ap.parse_args()
 Path(a.out).parent.mkdir(parents=True, exist_ok=True)
 cfg = V.V2Config(ridge=not a.no_ridge, loss=a.loss, key_weight=a.key_weight, edge_k=a.edge_k, ridge_batches=a.ridge_batches)
+dtype = {"float32": V.torch.float32, "float16": V.torch.float16, "bfloat16": V.torch.bfloat16}[a.dtype]
 hist = V.train(a.sender, a.receiver, a.out, cfg, steps1=a.steps1, steps2=a.steps2, bs=a.bs, n_items=a.items, B=a.blocks, D=a.width,
-               eval_every=a.eval_every, time_budget_s=a.budget_s, seed=a.seed, log=lambda *x: print(*x, flush=True))
+               eval_every=a.eval_every, time_budget_s=a.budget_s, seed=a.seed, log=lambda *x: print(*x, flush=True), dtype=dtype, sender_4bit=a.sender_4bit)
 print(json.dumps(hist[-1] if hist else {}))

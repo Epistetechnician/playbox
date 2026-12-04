@@ -264,20 +264,20 @@ def stage2_loss(su: S.Setup, bt, pk, pv, rk, rv, cfg: V2Config):
 
 # ---- setup, training, loading ---------------------------------------------------------------------------------------------
 
-def make_setup(sender_path, receiver_path, B, D, cfg: V2Config, blind=True, dtype=torch.bfloat16) -> S.Setup:
-    su = S.Setup(sender_path, receiver_path, B, D, dtype=dtype, blind=blind)
+def make_setup(sender_path, receiver_path, B, D, cfg: V2Config, blind=True, dtype=torch.bfloat16, sender_4bit: bool = False) -> S.Setup:
+    su = S.Setup(sender_path, receiver_path, B, D, dtype=dtype, blind=blind, sender_4bit=sender_4bit)
     su.mapper = RidgeMapper(su.sd, su.rd, B=B, D=D, blind=blind, use_ridge=cfg.ridge).to(DEV)
     return su
 
 
 @torch.enable_grad()  # other entry points switch autograd off process-wide (engine.load, hub_run); training must not inherit that
 def train(sender_path, receiver_path, out_path, cfg: V2Config, steps1=1500, steps2=4000, bs=32, lr1=3e-4, lr2=5e-5, n_items=50_000, B=4, D=768,
-          eval_every=500, time_budget_s=None, log=print, seed=0, blind=True, templ_frac=0.15, items=None, eval_items=None, dtype=torch.bfloat16):
+          eval_every=500, time_budget_s=None, log=print, seed=0, blind=True, templ_frac=0.15, items=None, eval_items=None, dtype=torch.bfloat16, sender_4bit: bool = False):
     """Same data and schedule as S.train (so a comparison with the v1 recipe changes only the recipe)."""
     t0 = time.time()
     torch.manual_seed(seed)
     rng = random.Random(seed)
-    su = make_setup(sender_path, receiver_path, B, D, cfg, blind=blind, dtype=dtype)
+    su = make_setup(sender_path, receiver_path, B, D, cfg, blind=blind, dtype=dtype, sender_4bit=sender_4bit)
     if items is None:
         n_wiki = int(n_items * (1 - templ_frac))
         items = S.build_items(S.wiki_texts("wikitext-103-raw-v1", "train"), n_wiki, seed) + S.templated_items(n_items - n_wiki, seed)
@@ -310,7 +310,7 @@ def train(sender_path, receiver_path, out_path, cfg: V2Config, steps1=1500, step
 
     def save():
         torch.save({"mapper": su.mapper.state_dict(), "sd": su.sd, "rd": su.rd, "B": B, "D": D, "blind": blind, "hist": hist, "v2": asdict(cfg),
-                    "fit": fit_info, "sender": sender_path, "receiver": receiver_path}, out_path)
+                    "fit": fit_info, "sender": sender_path, "receiver": receiver_path, "sender_4bit": sender_4bit, "dtype": str(dtype)}, out_path)
 
     total = steps1 + steps2
     for step in range(total):
@@ -343,7 +343,7 @@ def train(sender_path, receiver_path, out_path, cfg: V2Config, steps1=1500, step
         if step % 50 == 0:
             log(f"step {step} stage {stage} loss {loss.item():.4f} lr {opt.param_groups[0]['lr']:.2e} [{time.time() - t0:.0f}s]")
         if (step + 1) % eval_every == 0 or step + 1 == total:
-            e = S.quick_eval(su, evp, 64)
+            e = S.quick_eval(su, evp, 64, bs=max(1, min(bs, 4)))
             e.update(step=step + 1, stage=stage, seconds=round(time.time() - t0))
             hist.append(e)
             log("eval", json.dumps(e))
@@ -355,7 +355,7 @@ def train(sender_path, receiver_path, out_path, cfg: V2Config, steps1=1500, step
 def load_mapper(ckpt_path: str | dict, sender_path=None, receiver_path=None, dtype=torch.float32) -> S.Setup:
     ck = ckpt_path if isinstance(ckpt_path, dict) else torch.load(ckpt_path, map_location="cpu")
     cfg = V2Config(**ck["v2"])
-    su = make_setup(sender_path or ck["sender"], receiver_path or ck["receiver"], ck["B"], ck["D"], cfg, blind=ck.get("blind", True), dtype=dtype)
+    su = make_setup(sender_path or ck["sender"], receiver_path or ck["receiver"], ck["B"], ck["D"], cfg, blind=ck.get("blind", True), dtype=dtype, sender_4bit=bool(ck.get("sender_4bit", False)))
     su.mapper.load_state_dict(ck["mapper"])
     su.mapper.eval()
     su.v2 = cfg

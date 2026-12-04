@@ -1,0 +1,104 @@
+{
+  "manifest": "w1-p3a-final",
+  "agent_id": "W1-P3A",
+  "created_at_utc": "2026-12-03T18:37:06Z",
+  "node_id": "devin-box",
+  "claim_ceiling": "CrossAgentReproduction",
+  "schema_divergences": [
+    "playbox legacy records/history/RoomLog use BLAKE3 binary/text domains, not SHA-256 canonical JSON; preserved through custody-core::v1 adapters.",
+    "playbox run receipts and T3 bundles use SHA-256 over serde_json bytes with ASCII escaping/domain prefixes and Rust struct field order; preserved byte-identically through exact-bytes v1 adapter.",
+    "formasec admission receipts use compact key-sorted UTF-8 JSON with no domain separator; journal entries use sha256(prev||body) with no domain separator; preserved through v1 adapters.",
+    "caduceus uses strict ASCII canonical JSON, sha256(domain||0x00||canonical), and RFC 9162 Merkle proofs; no signatures in the inspected witness path.",
+    "holdout-ledger uses a rolling sha256(head||compact-json-[bits,verdict]) chain and admits float bits; incompatible with strict canonical object profiles.",
+    "security-alignment-os-maintenance uses serde_json SHA-256 digests and Ed25519 receipts, but no ML-DSA-65 or Merkle implementation in the inspected custody path; claim ceilings are freeform strings rather than the typed fleet enum."
+  ],
+  "parity_evidence": {
+    "playbox_cargo_test_workspace": {
+      "passed": 734,
+      "failed": 0,
+      "suites": 78,
+      "ignored": 2
+    },
+    "playbox_t3_bundle": {
+      "test": "published_t3_confidential_space_bundle_verifies_offline",
+      "passed": 1,
+      "failed": 0,
+      "bundle_digest": "206e4ad33be0bcf42a5f7ce268d7ba504bd86b58302fd005000b51b1683f617f"
+    },
+    "formasec_cargo_test_workspace": {
+      "passed": 36,
+      "failed": 0,
+      "suites": 6
+    },
+    "formasec_committed_golden_admissions": {
+      "fixture_lines": 44,
+      "passed": 44,
+      "failed": 0
+    },
+    "formasec_differential": {
+      "cases": 135,
+      "admitted": 37,
+      "diffs": 0
+    },
+    "python_custody_verify_parity": {
+      "canonical_vectors": 6,
+      "receipt_checks": 10,
+      "mismatches": 0,
+      "admission_cases": 135,
+      "admitted_receipts": 37
+    },
+    "null_results": "No final preregistered parity gate produced a null or failure. During development, concurrent Lean checks exposed a pre-existing temp-directory collision in formasec; the kernel now uses unique per-run directories and the full gate passes.",
+    "continuation_reproduction": {
+      "session": "3fa05575b954408691276fdedd00eb3c",
+      "reran_at_utc": "2026-12-03T19:20:17Z",
+      "playbox_cargo_test_workspace": {
+        "passed": 734,
+        "failed": 0,
+        "ignored": 2,
+        "suites": 78
+      },
+      "playbox_t3_bundle_passed": true,
+      "formasec_cargo_test_workspace": {
+        "passed": 36,
+        "failed": 0,
+        "suites": 6
+      },
+      "formasec_differential": {
+        "cases": 135,
+        "admitted": 37,
+        "diffs": 0
+      },
+      "python_custody_verify_parity": {
+        "tests": 2,
+        "admission_cases": 135,
+        "admitted_receipts": 37,
+        "canonical_vectors": 6,
+        "receipt_checks": 10,
+        "mismatches": 0
+      },
+      "custody_verify_release_sha256_reproduced": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
+    }
+  },
+  "spend": [
+    {
+      "timestamp": "2026-12-03T18:37:06Z",
+      "agent_id": "W1-P3A",
+      "provider": "devin-cloud-cpu",
+      "node_id": "devin-box",
+      "gpu": "none",
+      "duration_s": 3800,
+      "usd": 0,
+      "artifact_sha256": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
+    },
+    {
+      "timestamp": "2026-12-03T19:20:17Z",
+      "agent_id": "W1-P3A",
+      "provider": "devin-cloud-cpu",
+      "node_id": "devin-box",
+      "gpu": "none",
+      "duration_s": 797,
+      "usd": 0,
+      "artifact_sha256": "a687d8a45bbc387c774d42be6cfdacedf8bd2e82761cc339c2c93f81fc465565"
+    }
+  ]
+}

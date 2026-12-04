@@ -12,7 +12,7 @@
 use anyhow::{anyhow, Context, Result};
 use biscuit_auth::{
     builder::{Algorithm, AuthorizerBuilder, BlockBuilder, Term},
-    Biscuit, KeyPair, PublicKey, UnverifiedBiscuit,
+    Biscuit, PrivateKey, PublicKey, UnverifiedBiscuit,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -212,7 +212,7 @@ pub struct Needs {
 
 pub struct Authority {
     /// The signing half. `None` on a replica, which can verify tokens but never issue them.
-    root: Option<KeyPair>,
+    root: Option<PrivateKey>,
     public: PublicKey,
     /// Signs revocation notices. The same Ed25519 key as `root` (a test checks that they match).
     notice_key: Option<ed25519_dalek::SigningKey>,
@@ -235,7 +235,7 @@ impl Authority {
     ///
     /// Returns an error if the operation fails; the error carries the cause.
     pub fn from_seed(room: &str, seed: &[u8; 32]) -> Result<Self> {
-        let root = KeyPair::from_bytes(seed, Algorithm::Ed25519.into())
+        let root = PrivateKey::from_bytes(seed, Algorithm::Ed25519)
             .map_err(|e| anyhow!("bad root key: {e}"))?;
         let public = root.public();
         Ok(Self {
@@ -268,7 +268,7 @@ impl Authority {
         self.root.is_some()
     }
 
-    fn root(&self) -> Result<&KeyPair> {
+    fn root(&self) -> Result<&PrivateKey> {
         self.root.as_ref().ok_or_else(|| {
             anyhow!("this host only verifies tokens: it cannot issue invites or grants")
         })
@@ -815,5 +815,51 @@ mod refusal_tests {
                 .authorize(&narrowed, "alice", "run", &needs, &rev)
                 .is_err());
         }
+    }
+}
+
+/// Regression property tests for the bug bank (fix 1944ea0): invite/grant expiry was computed as
+/// `now_secs() + ttl_secs`, which overflowed (panic in debug) for extreme TTLs. Property
+/// (invariant): for every `i64` TTL — concentrated at the overflow edges — minting never panics;
+/// it either yields a token or returns an ordinary error.
+#[cfg(test)]
+mod bugbank {
+    use super::*;
+    use proptest::prelude::*;
+
+    prop_compose! {
+        /// Edge-biased TTLs: most mass at values where `now + ttl` overflows `i64`.
+        fn bb_ttl()(ttl in prop_oneof![
+            4 => prop_oneof![Just(i64::MAX), Just(i64::MIN), Just(i64::MAX - 1), Just(i64::MIN + 1)],
+            2 => i64::MAX - 10_000_000..=i64::MAX,
+            2 => i64::MIN..=(i64::MIN + 10_000_000),
+            2 => any::<i64>(),
+        ]) -> i64 { ttl }
+    }
+
+    #[test]
+    fn minting_never_overflows_expiry_math_for_any_ttl() {
+        let auth = Authority::new("bugbank-ttl");
+        let caps = Caps {
+            cpu_milli: 1000,
+            mem_mib: 64,
+            timeout_secs: 60,
+            net: false,
+            hosts: Vec::new(),
+        };
+        proptest!(ProptestConfig {
+            failure_persistence: None,
+            ..ProptestConfig::default()
+        }, |(ttl in bb_ttl())| {
+            // A panic in either call fails the property outright.
+            let invite = auth.mint_invite(ttl);
+            let grant = auth.mint_grant("subject", ttl, &caps);
+            if let Ok((token, id)) = invite {
+                prop_assert!(!token.is_empty() && !id.is_empty(), "a minted invite is non-empty");
+            }
+            if let Ok((token, id)) = grant {
+                prop_assert!(!token.is_empty() && !id.is_empty(), "a minted grant is non-empty");
+            }
+        });
     }
 }

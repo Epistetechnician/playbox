@@ -1,0 +1,141 @@
+{
+  "schema": "playbox.l4_echelon_real_weights.v2",
+  "timestamp_utc": "2026-11-29T21:47:19Z",
+  "device": "mps",
+  "dtype": "torch.float16",
+  "models": {
+    "smollm2_135m": {
+      "hf_id": "HuggingFaceTB/SmolLM2-135M",
+      "dims": {
+        "L": 30,
+        "H": 3,
+        "d": 64,
+        "kd": 192,
+        "emb": 576
+      }
+    },
+    "qwen25_05b": {
+      "hf_id": "Qwen/Qwen2.5-0.5B-Instruct",
+      "dims": {
+        "L": 24,
+        "H": 2,
+        "d": 64,
+        "kd": 128,
+        "emb": 896
+      }
+    },
+    "qwen3_17b": {
+      "hf_id": "Qwen/Qwen3-1.7B-Base",
+      "dims": {
+        "L": 28,
+        "H": 8,
+        "d": 128,
+        "kd": 1024,
+        "emb": 2048
+      }
+    }
+  },
+  "fourth_model_o1_onboarding": {
+    "model_id": "qwen25_15b",
+    "hf_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "dims": {
+      "L": 28,
+      "H": 2,
+      "d": 128,
+      "kd": 256,
+      "emb": 1536
+    },
+    "held_in_r2": 0.995,
+    "existing_spokes_max_abs_drift": 0.0
+  },
+  "hub_training": {
+    "k_hub": 512,
+    "n_groups": 4,
+    "train_docs": 96,
+    "grid_tokens": 64,
+    "fit_wall_sec": 236.275,
+    "ridge_r2_by_model": {
+      "smollm2_135m": 0.8814,
+      "qwen25_05b": 0.9937,
+      "qwen3_17b": 0.7284
+    },
+    "biorth_skipped_nonfinite_batches": 0,
+    "biorth_max_residual_spectral_norm": 2.649984,
+    "biorth_loss_start": 11.33017,
+    "biorth_loss_end": 10.51793
+  },
+  "heldout_wikitext_eval": {
+    "smollm2_135m_to_qwen3_17b": {
+      "n_eval_docs": 22,
+      "ctx_tokens": 64,
+      "cont_tokens": 20,
+      "edge_k": 4,
+      "nll_no_context": 5.929,
+      "nll_full_context": 5.4779,
+      "nll_mapped_kv": 5.5086,
+      "nll_retention": 0.9319,
+      "teacher_kl": 0.611
+    },
+    "qwen25_05b_sidecar_pkv1_to_qwen3_17b": {
+      "n_eval_docs": 22,
+      "ctx_tokens": 64,
+      "cont_tokens": 20,
+      "edge_k": 4,
+      "nll_no_context": 5.929,
+      "nll_full_context": 5.4779,
+      "nll_mapped_kv": 5.4509,
+      "nll_retention": 1.0599,
+      "teacher_kl": 0.5208,
+      "pkv1_bytes_total": 729520,
+      "raw_receiver_kv_bf16_bytes": 161480704,
+      "compression_ratio_vs_bf16_kv": 221.35
+    }
+  },
+  "continual_nullspace_adaptation": {
+    "mode": "expandable_nullspace",
+    "delta_r": 64,
+    "qwen3_17b": {
+      "verdict": "REJECT_DRIFT",
+      "promoted": false,
+      "fp32_pre_polar_anchor_leak_frob": 2.4446212644207316e-07,
+      "replay_kl_proxy": 0.09008382260799408,
+      "plasticity_ratio": 2.75901793293046,
+      "skipped_nonfinite": 0
+    },
+    "qwen3_4b": {
+      "hf_id": "Qwen/Qwen3-4B",
+      "dims": {
+        "L": 36,
+        "H": 8,
+        "d": 128,
+        "kd": 1024,
+        "emb": 2560
+      },
+      "o1_onboard_r2": 0.8469,
+      "verdict": "KEEP",
+      "promoted": true,
+      "fp32_pre_polar_anchor_leak_frob": 1.2701743930253363e-07,
+      "replay_kl_proxy": 0.007552704308182001,
+      "plasticity_ratio": 0.8849592687887,
+      "skipped_nonfinite": 0
+    }
+  },
+  "swarm_broadcast_20_workers_128tok": {
+    "n_workers": 20,
+    "context_tokens": 128,
+    "text_reprefill_wall_sec": 2.2644,
+    "sidecar_pkv1_broadcast_wall_sec": 0.2665,
+    "wall_speedup_x": 8.5
+  },
+  "swarm_broadcast_20_workers_2048tok_qwen3_4b": {
+    "n_workers": 20,
+    "worker_model": "Qwen/Qwen3-4B",
+    "context_tokens": 2048,
+    "pkv1_wire_bytes": 1052938,
+    "text_reprefill_wall_sec": 44.1585,
+    "sidecar_pkv1_broadcast_wall_sec": 3.8047,
+    "wall_speedup_x": 11.61
+  },
+  "total_wall_sec": 1115.58,
+  "receipt_sha256": "6075b7512fcc4854070c42c035ccdd7ccd7bcfce70aa377b062b8321f8d225d2"
+}

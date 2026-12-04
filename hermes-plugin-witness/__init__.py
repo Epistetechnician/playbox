@@ -70,7 +70,6 @@ def _take_decision(session_id):
 def register(ctx):
     w = Witness(_record, _event, _take_decision)
     aliases = {}          # session_id -> conversation_id so hooks omitting conversation_id share state
-    mid_tool_turn = set() # keys whose last event was post_tool_call (intra-turn LLM continuation)
 
     def key(kw):
         # Context compression rotates session_id; conversation_id survives it. Hermes 0.22.5 passes it to some
@@ -89,17 +88,10 @@ def register(ctx):
                 if sid in w.local_read:
                     w.local_read.discard(sid)
                     w.local_read.add(cid)
-                if sid in mid_tool_turn:
-                    mid_tool_turn.discard(sid)
-                    mid_tool_turn.add(cid)
         return cid or aliases.get(sid) or sid
 
     def pre_llm_call(**kw):
-        k = key(kw)
-        if k in mid_tool_turn:
-            mid_tool_turn.discard(k)
-            return
-        w.new_turn(k)
+        w.new_turn(key(kw))
 
     def trace(phase, kw):
         # Hermes scrubs the plugin host's environment, so debugging is switched on by creating this file.
@@ -123,7 +115,6 @@ def register(ctx):
     def post_tool_call(**kw):
         trace("post", kw)
         k = key(kw)
-        mid_tool_turn.add(k)
         w.after_tool(k, kw.get("tool_name"), kw.get("args"), kw.get("result"),
                      kw.get("status"), kw.get("duration_ms"))
 

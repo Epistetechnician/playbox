@@ -215,13 +215,7 @@ pub fn open(domain: &str, text: &str) -> Result<Signed, RecordError> {
 /// blake3 over length-prefixed parts, so `["ab","c"]` and `["a","bc"]` differ.
 #[must_use]
 pub fn hash_parts(domain: &str, parts: &[&[u8]]) -> [u8; 32] {
-    let mut h = blake3::Hasher::new();
-    h.update(domain.as_bytes());
-    for p in parts {
-        h.update(&(p.len() as u64).to_be_bytes());
-        h.update(p);
-    }
-    *h.finalize().as_bytes()
+    custody_core::v1::playbox_blake3_hash_parts(domain, parts)
 }
 
 #[cfg(test)]

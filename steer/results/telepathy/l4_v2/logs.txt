@@ -1,0 +1,67 @@
+smoke start 18:27:54
+smoke exit 0 18:29:17
+v2 s0 train start 18:29:19
+v2 s0 train exit 0 19:44:33
+v2 s0 eval exit 0 19:49:18
+v2 s1 train start 19:49:19
+v2 s1 train exit 0 21:04:33
+v2 s1 eval exit 0 21:09:05
+v1 s2 train start 21:09:06
+v1 s2 train exit 0 21:44:07
+v1 s2 eval exit 0 21:47:50
+v2 s2 train start 21:47:50
+v2 s2 train exit 0 23:03:02
+v2 s2 eval exit 0 23:07:32
+v1 s3 train start 23:07:32
+v1 s3 train exit 0 23:42:19
+v1 s3 eval exit 0 23:46:08
+v2 s3 train start 23:46:08
+v2 s3 train exit 0 01:01:21
+v2 s3 eval exit 0 01:05:55
+V2_DONE 01:05:56
+== /home/dev/tp/v2_smoke.log
+ridge fitted: held-out R^2 per group [0.258, 0.338, 0.345, 0.266]
+eval {"none": 3.6146, "own": 2.3043, "mapped": 3.8903, "retention": -0.2104, "step": 30, "stage": 1, "seconds": 45}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 3.506, "retention": 0.0829, "step": 60, "stage": 2, "seconds": 66}
+== /home/dev/tp/v2_train_s0.log
+step 5418 non-finite gradient, batch skipped (61 so far)
+step 5449 non-finite gradient, batch skipped (62 so far)
+step 5455 non-finite gradient, batch skipped (63 so far)
+time budget reached at step 5489
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.8543, "retention": 0.5802, "step": 4500, "stage": 2, "seconds": 3657}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.8677, "retention": 0.57, "step": 5000, "stage": 2, "seconds": 4083}
+== /home/dev/tp/v2_train_s1.log
+step 5167 non-finite gradient, batch skipped (57 so far)
+step 5297 non-finite gradient, batch skipped (58 so far)
+step 5329 non-finite gradient, batch skipped (59 so far)
+time budget reached at step 5424
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.8987, "retention": 0.5464, "step": 4500, "stage": 2, "seconds": 3707}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.918, "retention": 0.5316, "step": 5000, "stage": 2, "seconds": 4137}
+== /home/dev/tp/v2_train_s2.log
+step 5297 non-finite gradient, batch skipped (61 so far)
+step 5374 non-finite gradient, batch skipped (62 so far)
+step 5447 non-finite gradient, batch skipped (63 so far)
+time budget reached at step 5487
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.6636, "retention": 0.7258, "step": 4500, "stage": 2, "seconds": 3663}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.683, "retention": 0.711, "step": 5000, "stage": 2, "seconds": 4089}
+== /home/dev/tp/v2_train_s3.log
+step 5419 non-finite gradient, batch skipped (78 so far)
+step 5462 non-finite gradient, batch skipped (79 so far)
+step 5465 non-finite gradient, batch skipped (80 so far)
+time budget reached at step 5483
+eval {"none": 3.6146, "own": 2.3043, "mapped": 3.0464, "retention": 0.4336, "step": 4500, "stage": 2, "seconds": 3663}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 3.1314, "retention": 0.3688, "step": 5000, "stage": 2, "seconds": 4090}
+== /home/dev/tp/v2_train_v1_s2.log
+step 5260 non-finite gradient, batch skipped (64 so far)
+step 5359 non-finite gradient, batch skipped (65 so far)
+step 5387 non-finite gradient, batch skipped (66 so far)
+step 5431 non-finite gradient, batch skipped (67 so far)
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.2891, "retention": 1.0116, "step": 5000, "stage": 2, "seconds": 1909}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.281, "retention": 1.0178, "step": 5500, "stage": 2, "seconds": 2094}
+== /home/dev/tp/v2_train_v1_s3.log
+step 5200 non-finite gradient, batch skipped (56 so far)
+step 5347 non-finite gradient, batch skipped (57 so far)
+step 5348 non-finite gradient, batch skipped (58 so far)
+step 5361 non-finite gradient, batch skipped (59 so far)
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.2771, "retention": 1.0208, "step": 5000, "stage": 2, "seconds": 1894}
+eval {"none": 3.6146, "own": 2.3043, "mapped": 2.2721, "retention": 1.0246, "step": 5500, "stage": 2, "seconds": 2079}

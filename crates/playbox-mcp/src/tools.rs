@@ -58,9 +58,23 @@ pub const GROUPS: &[&str] = &["work", "memory", "proofs", "room"];
 /// The group a non-core tool belongs to.
 pub fn group_of(name: &str) -> Option<&'static str> {
     Some(match name {
-        "playbox_pull" | "playbox_push" | "playbox_steer" | "playbox_use_host"
-        | "playbox_browse" | "playbox_ping" | "playbox_announce" | "playbox_revoke"
-        | "playbox_replay" | "playbox_handoff" | "playbox_handoffs" => "work",
+        "playbox_pull"
+        | "playbox_push"
+        | "playbox_steer"
+        | "playbox_use_host"
+        | "playbox_browse"
+        | "playbox_ping"
+        | "playbox_announce"
+        | "playbox_revoke"
+        | "playbox_replay"
+        | "playbox_handoff"
+        | "playbox_handoffs"
+        | "playbox_lease_claim"
+        | "playbox_lease_renew"
+        | "playbox_lease_release"
+        | "playbox_leases"
+        | "playbox_space_close"
+        | "playbox_frontier_advance" => "work",
         "playbox_room_remember"
         | "playbox_room_recall"
         | "playbox_room_memory"
@@ -511,6 +525,52 @@ fn base_tool_list() -> Value {
                 "id": {"type": "string", "description": "Checkpoint id, branch, commit prefix, or `latest`. Omit to list all checkpoints."},
                 "resume": {"type": "boolean", "description": "Pull the checkpoint's branch/commit into your workspace and check it out. Default false."}
             }), &[]),
+        tool("playbox_lease_claim",
+            "Claim an exclusive TTL work lease on a scope/lemma/branch anchored to the room's current frontier so no two agents duplicate the same work or build on a closed search space.",
+            json!({
+                "scope": {"type": "string", "description": "Canonical work scope, lemma id, proposal id, or hypothesis key (e.g. `lemma/parity-lower-bound`)"},
+                "branch": {"type": "string", "description": "Optional git branch bound to this lease (must match when pushing)"},
+                "frontier": {"type": "string", "description": "Frontier commit/digest this work is based on (defaults to current room frontier or workspace HEAD)"},
+                "ttl_secs": {"type": "integer", "description": "Lease TTL in seconds (10..=86400; default 600)"},
+                "summary": {"type": "string", "description": "Optional short description of the approach"}
+            }), &["scope"]),
+        tool("playbox_lease_renew",
+            "Renew an active work lease you own. Fails if the lease expired, was superseded by a closed search space, or was invalidated by a frontier advance (signaling you to abort or rebase).",
+            json!({
+                "target": {"type": "string", "description": "Lease id, scope, or branch name"},
+                "ttl_secs": {"type": "integer", "description": "New TTL in seconds (defaults to previous TTL)"}
+            }), &["target"]),
+        tool("playbox_lease_release",
+            "Release or complete an active work lease you own, optionally closing the search space with a verdict (`proved`, `disproved`, `exhausted`, `dead_end`, `superseded`) and evidence.",
+            json!({
+                "target": {"type": "string", "description": "Lease id, scope, or branch name"},
+                "outcome": {"type": "string", "enum": ["released", "completed"], "description": "Outcome status. Default `released`."},
+                "reason": {"type": "string", "description": "Optional note explaining why the lease was released or completed"},
+                "close_verdict": {"type": "string", "enum": ["proved", "disproved", "exhausted", "dead_end", "superseded"], "description": "Optional verdict to permanently close this search space for the fleet"},
+                "evidence": {"type": "string", "description": "Evidence/proof/receipt reference when closing the search space"}
+            }), &["target"]),
+        tool("playbox_leases",
+            "Inspect the room's current frontier, active work leases, and closed search spaces so you never duplicate claimed work or retry a dead-end branch.",
+            json!({
+                "include_inactive": {"type": "boolean", "description": "Also return expired, released, completed, and invalidated leases. Default false."}
+            }), &[]),
+        tool("playbox_space_close",
+            "Mark a search space as closed (`proved`, `disproved`, `exhausted`, `dead_end`, `superseded`) with evidence. Immediately supersedes any active lease on that scope and broadcasts an invalidation event to the fleet.",
+            json!({
+                "scope": {"type": "string", "description": "Canonical work scope or lemma id to close"},
+                "verdict": {"type": "string", "enum": ["proved", "disproved", "exhausted", "dead_end", "superseded"], "description": "Why this search space is closed"},
+                "evidence": {"type": "string", "description": "Short evidence, counterexample, proof hash, or receipt reference"},
+                "frontier": {"type": "string", "description": "Optional frontier digest/commit where this was established"}
+            }), &["scope", "verdict"]),
+        tool("playbox_frontier_advance",
+            "Advance the room's authoritative frontier commit/digest. Completes the winning branch/scope lease, optionally closes its search space, and invalidates all active leases anchored to older frontiers so stale branches stop immediately.",
+            json!({
+                "frontier": {"type": "string", "description": "New frontier commit SHA or state digest"},
+                "winning_branch": {"type": "string", "description": "Optional branch that produced the new frontier"},
+                "winning_scope": {"type": "string", "description": "Optional scope/lemma that produced the new frontier"},
+                "close_scope": {"type": "boolean", "description": "Also close `winning_scope` as `proved`. Default false."},
+                "note": {"type": "string", "description": "Optional summary of what advanced the frontier"}
+            }), &["frontier"]),
         tool("playbox_policy",
             "Read the room's live policy guardrails and real-time budget burn, or (host only) update allowed egress hosts, secret scopes, CPU/RAM/timeout/task-count budgets, memory review, and capability approval rules live without restarting the host.",
             json!({

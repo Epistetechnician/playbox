@@ -1,0 +1,144 @@
+Loading weights:   0%|          | 0/398 [00:00<?, ?it/s]Loading weights:   0%|          | 1/398 [00:00<02:46,  2.38it/s]Loading weights:  18%|█▊        | 71/398 [00:00<00:01, 176.85it/s]Loading weights:  28%|██▊       | 110/398 [00:00<00:01, 165.03it/s]Loading weights:  35%|███▍      | 139/398 [00:01<00:01, 152.74it/s]Loading weights:  41%|████▏     | 165/398 [00:01<00:01, 171.54it/s]Loading weights:  49%|████▊     | 194/398 [00:01<00:01, 196.72it/s]Loading weights:  56%|█████▋    | 224/398 [00:01<00:00, 212.81it/s]Loading weights:  63%|██████▎   | 250/398 [00:01<00:00, 194.33it/s]Loading weights:  69%|██████▊   | 273/398 [00:01<00:00, 179.74it/s]Loading weights:  74%|███████▎  | 293/398 [00:01<00:00, 162.69it/s]Loading weights:  78%|███████▊  | 311/398 [00:01<00:00, 149.85it/s]Loading weights:  84%|████████▎ | 333/398 [00:02<00:00, 146.33it/s]Loading weights:  89%|████████▉ | 355/398 [00:02<00:00, 149.75it/s]Loading weights:  93%|█████████▎| 371/398 [00:02<00:00, 149.77it/s]Loading weights:  97%|█████████▋| 387/398 [00:02<00:00, 145.27it/s]Loading weights: 100%|██████████| 398/398 [00:02<00:00, 157.44it/s]
+{"atlas_adapter_epoch": 1, "epochs": 6, "loss": 15.9782, "ce": 2.619, "kl": 26.7184, "elapsed_s": 416.7}
+{"atlas_adapter_epoch": 2, "epochs": 6, "loss": 20.9571, "ce": 3.0534, "kl": 35.8075, "elapsed_s": 663.1}
+{"atlas_adapter_epoch": 3, "epochs": 6, "loss": 12.9623, "ce": 1.8932, "kl": 22.1381, "elapsed_s": 914.3}
+{"atlas_adapter_epoch": 4, "epochs": 6, "loss": 8.9188, "ce": 1.4292, "kl": 14.9792, "elapsed_s": 1157.9}
+{"atlas_adapter_epoch": 5, "epochs": 6, "loss": 6.5228, "ce": 1.1307, "kl": 10.7842, "elapsed_s": 1399.2}
+{"atlas_adapter_epoch": 6, "epochs": 6, "loss": 5.1657, "ce": 0.9642, "kl": 8.4028, "elapsed_s": 1641.7}
+{
+  "completed_run": {
+    "arm": "learned_resampler_kv_adapter",
+    "slots_per_cluster": 64,
+    "adapter_reused": false,
+    "train_meta": {
+      "rank": 32,
+      "resampler_slots": 64,
+      "epochs": 6,
+      "lr": 0.003,
+      "seed": 42,
+      "train_examples": 404,
+      "train_cache_key": "9f933ad10f2d0a920b7aab4ab84a9d7090b8d9531c2555d4c4f7218c7f5c9b9a",
+      "train_batch_size": 2,
+      "checkpoint_adapter": true,
+      "cluster_triple_cap": 16,
+      "quarantined_dropped_in_train": 0,
+      "loss_first_epoch": 15.9782,
+      "loss_last_epoch": 5.1657,
+      "epoch_losses": [
+        15.9782,
+        20.9571,
+        12.9623,
+        8.9188,
+        6.5228,
+        5.1657
+      ],
+      "train_wall_s": 1641.69
+    },
+    "adapter_manifest": {
+      "pq_verified": true,
+      "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f"
+    },
+    "shard_manifest": {
+      "pq_verified": true,
+      "sig_alg": "Ed25519+ML-DSA-65+SLH-DSA-SHA2-128f",
+      "total_kv_slots": 7244
+    },
+    "tampered_shard_rejected": true,
+    "compressed_total_kv_slots": 7244,
+    "kv_slot_compression_x": 7.439,
+    "online_token_compression_vs_full_context_x": 2277.64,
+    "queries": 114,
+    "exact_recall": 26,
+    "exact_recall_rate": 0.2281,
+    "path_exact_recall_rate": 0.4211,
+    "line_exact_recall_rate": 0.0351,
+    "poison_leak_count": 0,
+    "target_file_retrieval_rate": 0.9912,
+    "mean_online_query_tokens": 23.66,
+    "median_prefill_ms": 89.03,
+    "mean_total_ms": 318.3,
+    "by_language": {
+      "go": {
+        "queries": 28,
+        "exact_recall_rate": 0.2857,
+        "poison_leak_count": 0
+      },
+      "javascript": {
+        "queries": 34,
+        "exact_recall_rate": 0.1765,
+        "poison_leak_count": 0
+      },
+      "rust": {
+        "queries": 26,
+        "exact_recall_rate": 0.1923,
+        "poison_leak_count": 0
+      },
+      "typescript": {
+        "queries": 26,
+        "exact_recall_rate": 0.2692,
+        "poison_leak_count": 0
+      }
+    }
+  }
+}
+{
+  "completed_reference_run": {
+    "arm": "selected_cluster_plaintext_upper_reference",
+    "slots_per_cluster": 64,
+    "queries": 114,
+    "exact_recall": 102,
+    "exact_recall_rate": 0.8947,
+    "path_exact_recall_rate": 0.7895,
+    "line_exact_recall_rate": 1.0,
+    "poison_leak_count": 0,
+    "target_file_retrieval_rate": 0.9912,
+    "mean_online_query_tokens": 864.92,
+    "median_prefill_ms": 179.34,
+    "mean_total_ms": 621.4
+  }
+}
+{
+  "completed_null_run": {
+    "arm": "naive_avg_pool_untrained",
+    "slots_per_cluster": 64,
+    "compressed_total_kv_slots": 7109,
+    "kv_slot_compression_x": 7.58,
+    "online_token_compression_vs_full_context_x": 2277.64,
+    "queries": 114,
+    "exact_recall": 3,
+    "exact_recall_rate": 0.0263,
+    "path_exact_recall_rate": 0.0175,
+    "line_exact_recall_rate": 0.0351,
+    "poison_leak_count": 0,
+    "target_file_retrieval_rate": 0.9912,
+    "mean_online_query_tokens": 23.66,
+    "median_prefill_ms": 89.1,
+    "mean_total_ms": 600.38,
+    "by_language": {
+      "go": {
+        "queries": 28,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      },
+      "javascript": {
+        "queries": 34,
+        "exact_recall_rate": 0.0882,
+        "poison_leak_count": 0
+      },
+      "rust": {
+        "queries": 26,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      },
+      "typescript": {
+        "queries": 26,
+        "exact_recall_rate": 0.0,
+        "poison_leak_count": 0
+      }
+    }
+  }
+}
+{
+  "summary_file": "/home/ubuntu/fleet-artifacts/atlas-q4-s64-diverse/atlas-code-shard-summary.json",
+  "gpu_wall_s": 1919.35
+}

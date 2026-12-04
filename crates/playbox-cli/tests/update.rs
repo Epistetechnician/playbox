@@ -142,7 +142,9 @@ fn install(root: &Path) -> PathBuf {
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let exe = bin.join("playbox");
-    std::fs::copy(BIN, &exe).unwrap();
+    let staged = bin.join("playbox.install");
+    std::fs::copy(BIN, &staged).unwrap();
+    std::fs::rename(&staged, &exe).unwrap();
     exe
 }
 

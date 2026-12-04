@@ -385,6 +385,51 @@ class Room:
         with self.say_lock:
             return self.mcp["orchestrator"].call("playbox_feed", {"limit": 1000})["items"]
 
+    def leases(self, who="orchestrator", include_inactive=False):
+        with self.say_lock:
+            return self.mcp[who].call("playbox_leases", {"include_inactive": include_inactive})
+
+    def lease_claim(self, who, scope, branch=None, frontier=None, ttl_secs=1800, summary=None):
+        args = {"scope": scope, "ttl_secs": ttl_secs}
+        if branch:
+            args["branch"] = branch
+        if frontier:
+            args["frontier"] = frontier
+        if summary:
+            args["summary"] = summary[:240]
+        with self.say_lock:
+            return self.mcp[who].call("playbox_lease_claim", args)
+
+    def lease_renew(self, who, target, ttl_secs=1800):
+        with self.say_lock:
+            return self.mcp[who].call("playbox_lease_renew", {"target": target, "ttl_secs": ttl_secs})
+
+    def lease_release(self, who, target, outcome="released", reason=None, close_verdict=None, evidence=None):
+        args = {"target": target, "outcome": outcome}
+        if reason:
+            args["reason"] = reason[:240]
+        if close_verdict:
+            args["close_verdict"] = close_verdict
+        if evidence:
+            args["evidence"] = evidence[:240]
+        with self.say_lock:
+            return self.mcp[who].call("playbox_lease_release", args)
+
+    def space_close(self, who, scope, verdict, evidence=""):
+        with self.say_lock:
+            return self.mcp[who].call("playbox_space_close", {"scope": scope, "verdict": verdict, "evidence": evidence[:240]})
+
+    def frontier_advance(self, who, frontier, winning_branch=None, winning_scope=None, close_scope=False, note=None):
+        args = {"frontier": frontier, "close_scope": close_scope}
+        if winning_branch:
+            args["winning_branch"] = winning_branch
+        if winning_scope:
+            args["winning_scope"] = winning_scope
+        if note:
+            args["note"] = note[:240]
+        with self.say_lock:
+            return self.mcp[who].call("playbox_frontier_advance", args)
+
     def tagged(self, tag):
         """Messages beginning with TAG, parsed as JSON, with the member id that signed them."""
         out = []
@@ -409,12 +454,32 @@ class Room:
 
 # ------------------------------------------------------------ phases
 def research(room, agents, facts):
+    lease_context = ""
+    try:
+        snap = room.leases()
+        active = [f"{l['scope']} (owner={l['owner'][:8]})" for l in snap.get("active", []) if l.get("status") == "active"]
+        closed = [f"{c['scope']} ({c['verdict']}: {c.get('evidence', '')[:80]})" for c in snap.get("closed", [])]
+        sterile = [
+            f"{pfx}/* (wins={v.get('wins', 0)}, dead_ends={v.get('dead_ends', 0)}, survival={v.get('survival_ratio', 1.0):.2f})"
+            for pfx, v in (snap.get("subtree_voi") or {}).items()
+            if v.get("dead_ends", 0) > v.get("wins", 0)
+        ]
+        if active or closed or sterile:
+            lease_context = (
+                "\nActive room work leases (do NOT duplicate): " + (", ".join(active[:20]) or "none")
+                + "\nClosed search spaces (do NOT re-propose): " + (", ".join(closed[:20]) or "none")
+                + ("\nSterile subtrees (low VoI — avoid unless bridging root barrier): " + ", ".join(sterile[:10]) if sterile else "")
+                + "\n"
+            )
+    except Exception as e:  # noqa: BLE001
+        log("lease snapshot warning", str(e)[:120])
+
     def one(a):
         fam, k = a["family"], a["k"]
         p = (
             f"You are {a['name']} ({fam} model family), an R&D engineer on a multi-model Playbox R&D team improving Playbox: "
             "8 Rust crates plus a Python hub where agents from different owners collaborate in signed, auditable rooms.\n"
-            f"The repository (read-only) is your working directory. Your lens: {LENSES[k]}.\n{facts}\n\n"
+            f"The repository (read-only) is your working directory. Your lens: {LENSES[k]}.\n{facts}{lease_context}\n\n"
             "Inspect the codebase directly using read_file and grep/rg/find/ls (read-only only; do not write files or run cargo). "
             "Verify every line number and claim against the actual source files.\n"
             "Propose 2 to 3 concrete, SURGICAL improvements — each implementable cleanly in <= 150 changed lines in existing crates/ or ui/hub/, "
@@ -525,7 +590,96 @@ def advise(room, props, rev, base, facts):
     return j
 
 
-def select(props, rev, need=2, advice=None, n=None, only=None):
+def extract_lean_obligation_dag(lean_paths, target_names=None):
+    """Extract an objective theorem/lemma dependency DAG from Lean 4 sources.
+
+    Parses `theorem`/`lemma`/`def` declarations, detects open `sorry`/`admit` obligations,
+    and wires `depends_on` edges whenever declaration `A`'s proof/body references `B`.
+    """
+    decl_re = re.compile(r"^\s*(?:private\s+|protected\s+)?(theorem|lemma|def)\s+([A-Za-z0-9_'.]+)", re.M)
+    sorry_re = re.compile(r"\b(sorry|admit)\b")
+    blocks = {}
+    order = []
+    for path in lean_paths:
+        text = open(path, encoding="utf-8").read()
+        ns = ""
+        ns_m = re.search(r"^\s*namespace\s+([A-Za-z0-9_.]+)", text, re.M)
+        if ns_m:
+            ns = ns_m.group(1).strip()
+        matches = list(decl_re.finditer(text))
+        for idx, m in enumerate(matches):
+            kind, short_name = m.group(1), m.group(2)
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+            body = text[m.end():end]
+            full_scope = f"{ns}.{short_name}" if ns else short_name
+            blocks[full_scope] = {"kind": kind, "short": short_name, "body": body, "has_sorry": bool(sorry_re.search(body))}
+            order.append(full_scope)
+
+    short_to_full = {v["short"]: k for k, v in blocks.items()}
+    targets = set(target_names or [])
+    if not targets and order:
+        # Default target: final theorem(s) that are not referenced as helpers by downstream declarations
+        referenced = set()
+        for sc, info in blocks.items():
+            for cand_short, cand_full in short_to_full.items():
+                if cand_full != sc and re.search(rf"\b{re.escape(cand_short)}\b", info["body"]):
+                    referenced.add(cand_full)
+        targets = {sc for sc, info in blocks.items() if info["kind"] in ("theorem", "lemma") and sc not in referenced} or {order[-1]}
+
+    nodes = []
+    for sc in order:
+        info = blocks[sc]
+        deps = []
+        for cand_short, cand_full in short_to_full.items():
+            if cand_full != sc and re.search(rf"\b{re.escape(cand_short)}\b", info["body"]):
+                deps.append(cand_full)
+        nodes.append({
+            "scope": sc,
+            "depends_on": sorted(deps),
+            "is_target": sc in targets or sc.split(".")[-1] in targets,
+            "weight_bps": 10_000,
+            "has_sorry": info["has_sorry"],
+        })
+    return nodes
+
+
+def voi_multiplier(proposal, lease_snap=None):
+    """Value-of-Information branch leverage multiplier from Playbox LeaseBook DAG + subtree telemetry."""
+    if not lease_snap:
+        return 1.0
+    raw_scope = proposal.get("scope")
+    if not raw_scope:
+        slug = re.sub(r"[^a-z0-9]+", "-", (proposal.get("title") or "").lower()).strip("-")[:48] or proposal.get("id", "")
+        raw_scope = f"rnd/{slug}"
+    active_scopes = {l.get("scope") for l in (lease_snap.get("active") or []) if l.get("status") == "active"}
+    closed_map = {c.get("scope"): c.get("verdict") for c in (lease_snap.get("closed") or [])}
+    if raw_scope in active_scopes or raw_scope in closed_map:
+        return 0.0
+    dag_voi = lease_snap.get("dag_voi") or {}
+    dag_factor = 1.0
+    if dag_voi:
+        entry = dag_voi.get(raw_scope)
+        if not entry or entry.get("dag_gain_bps", 0) <= 0:
+            return 0.0
+        dag_factor = entry["dag_gain_bps"] / 10_000.0
+    subtree = lease_snap.get("subtree_voi") or {}
+    # Weight proposal by the empirical survival ratio of its target crate/module prefixes + verified citations
+    files = [f for f in (proposal.get("files") or []) if f != "CHANGELOG.md"]
+    survivals = []
+    for f in files:
+        parts = f.split("/")
+        pfx = parts[1] if len(parts) > 1 and parts[0] in ("crates", "ui", "tools") else parts[0]
+        for k in (pfx, "rnd"):
+            if k in subtree:
+                st = subtree[k]
+                survivals.append((1.0 + st.get("wins", 0)) / (1.0 + st.get("wins", 0) + st.get("dead_ends", 0)))
+    survival = min(survivals) if survivals else 1.0
+    cited = [c for c in (proposal.get("cites") or []) if closed_map.get(c) == "proved"]
+    lineage_boost = 1.0 + min(1.0, 0.25 * len(cited))
+    return dag_factor * survival * lineage_boost
+
+
+def select(props, rev, need=2, advice=None, n=None, only=None, lease_snap=None):
     ranked = []
     drops = {d.get("id") if isinstance(d, dict) else d for d in (advice or {}).get("drop", [])}
     keeps = list((advice or {}).get("keep", []))
@@ -536,11 +690,15 @@ def select(props, rev, need=2, advice=None, n=None, only=None):
         files = [f for f in (p.get("files") or []) if f != "CHANGELOG.md"]
         if len(rs) < need or not files or any(DENY.match(f) for f in files) or p.get("risk") == "high":
             continue
+        voi = voi_multiplier(p, lease_snap)
+        if voi <= 0.0:
+            continue
         imp = sum(int(r.get("impact", 1)) for r in rs) / len(rs)
         fea = sum(int(r.get("feasibility", 1)) for r in rs) / len(rs)
+        lev = sum(int(r.get("frontier_leverage", r.get("impact", 3))) for r in rs) / len(rs)
         if sum(1 for r in rs if r.get("verdict") == "skip") * 2 > len(rs):
             continue
-        sc = imp * fea
+        sc = imp * fea * (0.7 + 0.1 * lev) * voi
         prio = 0
         if advice:
             if pid in drops:
@@ -670,9 +828,11 @@ def budget_exceeded():
 def implement(room, pr, impl_agent, rev_agent, gate_info, score, advisor_note=""):
     pid = pr["id"]
     slug = re.sub(r"[^a-z0-9]+", "-", pr["title"].lower()).strip("-")[:40]
+    branch_name = f"rnd/{slug}-{pid.lower()}"
+    lease_scope = f"rnd/{slug}"
+    frontier_sha = sh("git rev-parse origin/main", REPO)[1].strip() or None
     wt = os.path.join(RUN, "wt", pid)
     os.makedirs(os.path.dirname(wt), exist_ok=True)
-    run(["git", "worktree", "add", "-q", "--detach", wt, "origin/main"], REPO)
     gate_name, gate_spec = gate_info
     impl_model_label = impl_agent["heavy_spec"] if isinstance(impl_agent["heavy_spec"], str) else impl_agent["heavy_spec"][1]
     rev_model_label = rev_agent["heavy_spec"] if isinstance(rev_agent["heavy_spec"], str) else rev_agent["heavy_spec"][1]
@@ -689,6 +849,23 @@ def implement(room, pr, impl_agent, rev_agent, gate_info, score, advisor_note=""
         "status": "failed",
         "notes": [],
     }
+    lease_claimed = False
+    try:
+        room.lease_claim(
+            impl_agent["name"],
+            lease_scope,
+            branch=branch_name,
+            frontier=frontier_sha,
+            ttl_secs=1800,
+            summary=pr["title"],
+        )
+        lease_claimed = True
+    except Exception as e:  # noqa: BLE001
+        log("lease refused", pid, lease_scope, str(e)[:140])
+        res.update(status="lease-refused")
+        res["notes"].append(f"lease refused: {str(e)[:200]}")
+        return res, wt
+    run(["git", "worktree", "add", "-q", "--detach", wt, "origin/main"], REPO)
     room.pbx(impl_agent["name"], "card", {"id": pid, "title": pr["title"], "col": "doing", "owner": impl_agent["name"]})
     feedback, rounds = "", 0
     try:
@@ -698,6 +875,14 @@ def implement(room, pr, impl_agent, rev_agent, gate_info, score, advisor_note=""
                 res.update(status="budget-capped")
                 res["notes"].append(stop_reason)
                 break
+            if attempt > 0:
+                try:
+                    room.lease_renew(impl_agent["name"], lease_scope, ttl_secs=1800)
+                except Exception as e:  # noqa: BLE001
+                    log("lease invalidated/expired", pid, str(e)[:140])
+                    res.update(status="lease-invalidated")
+                    res["notes"].append(f"lease invalidated: {str(e)[:200]}")
+                    break
             sh("git checkout -q -- . && git clean -fdq", wt)
             p = (
                 f"You are {impl_agent['name']} ({impl_agent['family']} implementer) on the Playbox R&D team. "
@@ -789,6 +974,34 @@ def implement(room, pr, impl_agent, rev_agent, gate_info, score, advisor_note=""
             room.pbx(impl_agent["name"], "card", {"id": pid, "title": pr["title"], "col": "done", "owner": impl_agent["name"], "artifact": pid})
     except Exception as e:  # noqa: BLE001
         res["notes"].append(f"error: {str(e)[:200]}")
+    finally:
+        if lease_claimed:
+            try:
+                if res["status"] == "approved":
+                    room.lease_release(
+                        impl_agent["name"],
+                        lease_scope,
+                        outcome="completed",
+                        reason=res.get("commit", "")[:12],
+                    )
+                elif res["status"] in ("held-by-advisor", "rejected-by-review"):
+                    room.lease_release(
+                        impl_agent["name"],
+                        lease_scope,
+                        outcome="released",
+                        reason=res["status"],
+                        close_verdict="dead_end",
+                        evidence=(res.get("advisor") or "; ".join(res.get("notes", [])))[:200],
+                    )
+                elif res["status"] != "lease-invalidated":
+                    room.lease_release(
+                        impl_agent["name"],
+                        lease_scope,
+                        outcome="released",
+                        reason=res["status"],
+                    )
+            except Exception as e:  # noqa: BLE001
+                log("lease release warning", pid, str(e)[:120])
     return res, wt
 
 
@@ -887,14 +1100,18 @@ def main():
         room.pbx("orchestrator", "metric", {"name": "reviews", "value": sum(len(v) for v in rev.values()), "unit": "count"})
         min_reviews = min(2, max(1, len(agents) - PER_FAMILY))
         only = set(os.environ["RND_ONLY"].split(",")) if os.environ.get("RND_ONLY") else None
-        chosen = select(props, rev, min_reviews, only=only)
+        try:
+            lease_snap = room.leases()
+        except Exception:  # noqa: BLE001
+            lease_snap = None
+        chosen = select(props, rev, min_reviews, only=only, lease_snap=lease_snap)
         advice = old.get("advice")
         if advice and ADVISOR_ON:
             room.say("Advisor", "ADVICE " + json.dumps(advice, separators=(",", ":")))
         elif ADVISOR_ON and chosen:
-            advice = advise(room, props, rev, select(props, rev, min_reviews, None, 10, only=only), facts)
+            advice = advise(room, props, rev, select(props, rev, min_reviews, None, 10, only=only, lease_snap=lease_snap), facts)
         if advice:
-            chosen = select(props, rev, min_reviews, advice, only=only)
+            chosen = select(props, rev, min_reviews, advice, only=only, lease_snap=lease_snap)
         json.dump({"head": head_sha, "proposals": props, "reviews": rev, "advice": advice, "chosen": chosen}, open(os.path.join(RUN, "proposals.json"), "w"), indent=1)
         log("selected", [(pid, round(s, 2)) for pid, s in chosen])
         room.say("orchestrator", "SELECTED " + json.dumps([[pid, round(s, 1)] for pid, s in chosen]))

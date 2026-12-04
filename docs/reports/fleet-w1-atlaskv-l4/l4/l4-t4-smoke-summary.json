@@ -1,0 +1,26 @@
+{
+  "schema": "playbox.l4_t4_smoke.v1",
+  "hardware_substitution": "NVIDIA Tesla T4 16GB; Qwen3-4B sender NF4 4-bit, Llama-3.2-3B receiver fp16; no ridge; batch size 2",
+  "pipeline_validated": true,
+  "steps": 50,
+  "measured_training_span_s": 52.0,
+  "measured_seconds_per_step_including_final_eval_amortized": 1.04,
+  "quick_eval_final": {
+    "none": 3.6136,
+    "own": 2.303,
+    "mapped": 4.6321,
+    "retention": -0.7771
+  },
+  "interpretation": "pipeline/throughput smoke only; 50-step mapper is far undertrained and negative retention is not an ablation result",
+  "original_recipe_batch_item_draws": 176000,
+  "steps_needed_at_bs2_for_original_draws": 88000,
+  "extrapolated_training_hours_at_measured_step_rate": 25.4,
+  "ridge_exact_scaling": {
+    "groups": 4,
+    "input_dim_per_group": 18432,
+    "output_dim_per_group": 14336,
+    "fp64_xtx_gib_per_group": 2.53125,
+    "fp64_xty_gib_per_group": 1.96875,
+    "note": "CPU fallback on 16GB T4; accumulation alone is hundreds of TFLOPs across four groups before the solve"
+  }
+}
