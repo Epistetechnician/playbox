@@ -11,11 +11,6 @@ steps:
 
   - name: rust-workspace-and-runhygiene
     image: rust:1-bookworm
-    volumes:
-      - /var/cache/playbox-wp/cargo:/usr/local/cargo/registry
-      - /var/cache/playbox-wp/target:/cache/target
-    environment:
-      CARGO_TARGET_DIR: /cache/target
     commands:
       - apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 python3-pip python3-venv git curl ca-certificates pkg-config libssl-dev cmake clang libclang-dev protobuf-compiler >/dev/null
       - rustup toolchain install 1.93.1 --profile minimal
