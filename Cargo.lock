@@ -874,6 +874,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "crunchy"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
+
+[[package]]
 name = "crypto-bigint"
 version = "0.7.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -966,6 +972,21 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "custody-core"
+version = "0.4.8"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "fips204",
+ "fips205",
+ "half",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1651,6 +1672,17 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "half"
+version = "2.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ea2d84b969582b4b1864a92dc5d27cd2b77b622a8d79306834f1be5ba20d84b"
+dependencies = [
+ "cfg-if",
+ "crunchy",
+ "zerocopy",
 ]
 
 [[package]]
@@ -3464,6 +3496,7 @@ dependencies = [
  "chrono",
  "clap",
  "clap_complete",
+ "custody-core",
  "ed25519-dalek",
  "playbox-bridge",
  "playbox-core",
@@ -3485,6 +3518,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "cfb-mode",
+ "custody-core",
  "ed25519-dalek",
  "fips204",
  "fips205",

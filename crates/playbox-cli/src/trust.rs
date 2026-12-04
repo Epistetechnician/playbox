@@ -307,20 +307,7 @@ pub async fn review_cmd(repo: &str, action: &[String], into: String) -> Result<(
 }
 
 fn canonical_json_bytes(v: &Value) -> Result<Vec<u8>> {
-    let raw = serde_json::to_string(v)?;
-    let mut out = String::with_capacity(raw.len());
-    let mut utf16 = [0u16; 2];
-    for ch in raw.chars() {
-        if ch.is_ascii() {
-            out.push(ch);
-        } else {
-            for unit in ch.encode_utf16(&mut utf16) {
-                use std::fmt::Write as _;
-                let _ = write!(out, "\\u{unit:04x}");
-            }
-        }
-    }
-    Ok(out.into_bytes())
+    Ok(custody_core::canonical::canonical_json_ascii_bytes(v)?)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
