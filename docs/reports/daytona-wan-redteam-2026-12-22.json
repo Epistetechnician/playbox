@@ -1,0 +1,108 @@
+{
+  "schema_version": "playbox.daytona_wan_redteam.v1",
+  "playbox_release": "v0.4.8",
+  "playbox_version": "playbox 0.4.8 (1f791d259)",
+  "transport": "iroh_public_relay_wan",
+  "snapshot": "daytonaio/sandbox:0.11.0",
+  "sandboxes_spawned": 4,
+  "sandbox_roles": [
+    "attacker",
+    "attacker-blockall",
+    "guest",
+    "host"
+  ],
+  "residual_sandboxes": 0,
+  "total_wall_s": 12.88,
+  "total_sandbox_s": 38.01,
+  "estimated_usd": 0.000703,
+  "checks_passed": "8/8",
+  "all_passed": true,
+  "checks": [
+    {
+      "id": "A0_blockall_egress_isolation",
+      "passed": true,
+      "detail": {
+        "https": "BLOCKED:URLError",
+        "dns": "BLOCKED:gaierror"
+      }
+    },
+    {
+      "id": "H1_preview_does_not_spend_invite",
+      "passed": true,
+      "detail": {
+        "preview_ok": true,
+        "preview_ms": 319.9,
+        "preview_joined_flag": false,
+        "preview_tier": "T0",
+        "second_preview_ok": true
+      }
+    },
+    {
+      "id": "H2_real_iroh_wan_join_and_say",
+      "passed": true,
+      "detail": {
+        "join_ok": true,
+        "join_ms": 281.0,
+        "say_ok": true,
+        "say_rtt_ms": 17.5,
+        "feed_ok": true,
+        "feed_items": 3
+      }
+    },
+    {
+      "id": "A1_replay_spent_single_use_invite_over_wan",
+      "passed": true,
+      "detail": {
+        "refused": true,
+        "rtt_ms": 435.8,
+        "msg": "join refused: invite already used or unknown"
+      }
+    },
+    {
+      "id": "A2_forged_invite_refused",
+      "passed": true,
+      "detail": {
+        "refused": true,
+        "msg": "link has no invite fragment"
+      }
+    },
+    {
+      "id": "A3_stranger_admin_revoke_refused",
+      "passed": true,
+      "detail": {
+        "refused": true,
+        "msg": "this sidecar is not hosting a room"
+      }
+    },
+    {
+      "id": "A4_post_revoke_call_refused_over_wan",
+      "passed": true,
+      "detail": {
+        "revoke_ok": true,
+        "post_revoke_refused": true,
+        "wan_enforcement_ms": 444.7,
+        "guest_rtt_ms": 29.5,
+        "msg": "say refused: the member was revoked"
+      }
+    },
+    {
+      "id": "A5_host_audit_hash_chain",
+      "passed": true,
+      "detail": {
+        "entries": 6,
+        "head": "110a28408494d611438962469efe7fc9c10aad68163bccba0b74ce0644653c38",
+        "host_key_prefix": "24e99e3a964963be...",
+        "path": "/tmp/pb_home_host/rooms/daytona-wan-redteam/audit.log",
+        "recent": [
+          "#0 19:24:02 host_start     -                {\"host_key\":\"24e99e3a964963be60b4ae6f9190aece169622b0d86c3b8a81b6b44d2ed6b445\",\"isolation\":null,\"max_push_mib\":1024,\"min_guest_tier\":null,\"replica\":false,\"repo\":false,\"runner\":\"none\",\"scratch_quota_mib\":1024,\"transport\":\"iroh\",\"version\":\"0.4.8\"}",
+          "#1 19:24:06 join           12abd49a6d0d022b {\"guest_attestation\":null,\"ok\":true,\"reason\":null}",
+          "#2 19:24:07 join           171218bda47e104c {\"guest_attestation\":null,\"ok\":false,\"reason\":\"invite already used or unknown\"}",
+          "#3 19:24:07 refused        171218bda47e104c {\"code\":-32040,\"method\":\"playbox.Join\",\"reason\":\"invite already used or unknown\"}",
+          "#4 19:24:07 revoke         12abd49a6d0d022b {\"grant\":\"ad505ab7\",\"spread\":true}",
+          "#5 19:24:08 refused        12abd49a6d0d022b {\"code\":-32040,\"method\":\"SendMessage\",\"reason\":\"the member was revoked\"}"
+        ],
+        "valid": true
+      }
+    }
+  ]
+}
