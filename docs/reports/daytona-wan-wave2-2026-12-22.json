@@ -1,0 +1,115 @@
+{
+  "schema_version": "playbox.daytona_wan_wave2.v1",
+  "playbox_release": "v0.4.8",
+  "playbox_version": "playbox 0.4.8 (1f791d259)",
+  "transport": "iroh_public_relay_wan",
+  "snapshot": "daytonaio/sandbox:0.11.0",
+  "sandboxes_spawned": 6,
+  "residual_sandboxes": 0,
+  "total_wall_s": 42.2,
+  "total_sandbox_s": 232.34,
+  "estimated_usd": 0.004298,
+  "checks_passed": "5/5",
+  "all_passed": true,
+  "checks": [
+    {
+      "id": "W1_concurrent_single_use_invite_race",
+      "passed": true,
+      "detail": {
+        "winners": 1,
+        "refused": 4,
+        "host_member_count": 1,
+        "results": [
+          {
+            "role": "peer-1",
+            "ok": false,
+            "ms": 1234.2,
+            "msg": "join refused: invite already used or unknown"
+          },
+          {
+            "role": "peer-2",
+            "ok": true,
+            "ms": 693.4,
+            "msg": "{'host_attestation': {'binary_blake3': '1dabd8051ac07ccb9605b7c97c480600525285d8b33db1ddaa2d86785e0d7d38', 'claimed_tier': 'T0', 'device': None, 'device_newly_p"
+          },
+          {
+            "role": "peer-3",
+            "ok": false,
+            "ms": 1240.4,
+            "msg": "join refused: invite already used or unknown"
+          },
+          {
+            "role": "peer-4",
+            "ok": false,
+            "ms": 600.5,
+            "msg": "join refused: invite already used or unknown"
+          },
+          {
+            "role": "peer-5",
+            "ok": false,
+            "ms": 923.0,
+            "msg": "join refused: invite already used or unknown"
+          }
+        ]
+      }
+    },
+    {
+      "id": "W3_iroh_wan_rate_limit_and_rtt_n50",
+      "passed": true,
+      "detail": {
+        "n": 50,
+        "ok": 20,
+        "rate_limited": 30,
+        "expected_posts_per_window": 20,
+        "note": "Empirically confirmed playbox-net/src/chat.rs POSTS_PER_WINDOW=20 over real iroh WAN",
+        "min_ms": 91.79,
+        "p50_ms": 189.27,
+        "p95_ms": 202.68,
+        "p99_ms": 203.82,
+        "max_ms": 203.82
+      }
+    },
+    {
+      "id": "W2_cross_guest_revocation_isolation",
+      "passed": true,
+      "detail": {
+        "revoke_ok": true,
+        "revoked_guest_refused": true,
+        "revoked_msg": "say refused: the member was revoked",
+        "other_guest_say_ok": true,
+        "other_guest_feed_saw_msg": true
+      }
+    },
+    {
+      "id": "W5_host_audit_chain_and_state_files_on_restart",
+      "passed": true,
+      "detail": {
+        "before_entries": 5,
+        "head_prefix": "68ca30c920ab162f",
+        "mcp_auto_rehosted": false,
+        "after_response": "this sidecar is not hosting a room",
+        "persisted_state_files": [
+          "guest.key",
+          "history/mcp-1797967803751.log",
+          "rooms/w2-iso/audit.log",
+          "rooms/w2-iso/calls.json",
+          "rooms/w2-iso/chat.jsonl",
+          "rooms/w2-iso/endpoint.key",
+          "rooms/w2-iso/host.lock",
+          "rooms/w2-iso/root.key",
+          "rooms/w2-iso/state.json",
+          "session.key"
+        ]
+      }
+    },
+    {
+      "id": "W4_hostile_dotgit_bundle_rejected_linux_x86",
+      "passed": true,
+      "detail": {
+        "fsck_rc": 1,
+        "rejected": true,
+        "stderr": "error in tree 7a8fb11fd764c85415b06852d9389c376dc8fff1: hasDotgit: contains '.git'"
+      }
+    }
+  ]
+}
