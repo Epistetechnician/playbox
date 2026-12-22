@@ -249,6 +249,51 @@ class WitnessTests(unittest.TestCase):
             else:
                 os.environ["PLAYBOX_WITNESS_EXTERNAL"] = saved
 
+    def test_strict_mode_freezes_writes_when_record_broken(self):
+        # Anti-RID regression: playbox binary killed / log unwritable mid-session.
+        health = {"ok": True}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        w.after_tool("r1", "mcp__playbox__playbox_status", {}, "{}", "ok")  # enters room session
+        health["ok"] = False
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ["PLAYBOX_WITNESS_STRICT"] = "1"
+            for t in ("terminal", "write_file", "mcp__playbox__playbox_push"):
+                self.assertEqual(w.before_tool("r1", t, {})["action"], "block", t)
+            # Read-only tools still pass.
+            self.assertIsNone(w.before_tool("r1", "read_file", {}))
+            self.assertIsNone(w.before_tool("r1", "mcp__playbox__playbox_status", {}))
+        finally:
+            if saved is None:
+                os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            else:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
+    def test_non_strict_mode_does_not_freeze_on_record_broken(self):
+        health = {"ok": False}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        w.after_tool("r2", "mcp__playbox__playbox_status", {}, "{}", "ok")
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            self.assertIsNone(w.before_tool("r2", "terminal", {}))
+        finally:
+            if saved is not None:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
+    def test_record_broken_does_not_affect_non_room_sessions(self):
+        health = {"ok": False}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ["PLAYBOX_WITNESS_STRICT"] = "1"
+            self.assertIsNone(w.before_tool("solo", "terminal", {}))
+        finally:
+            if saved is None:
+                os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            else:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
 
 if __name__ == "__main__":
     unittest.main()

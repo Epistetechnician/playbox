@@ -20,16 +20,27 @@ def _child_env(home):
     return env
 
 
+_RECORD_OK = {"ok": True}
+
+
 def _record(entry):
+    """Append one tool call to the hash-chained session log. Returns False on failure;
+    once broken the flag stays down so strict mode keeps write tools frozen (anti-RID:
+    an agent that kills `playbox` or makes the log unwritable cannot keep writing
+    unrecorded)."""
     home = os.environ.get("PLAYBOX_HOME") or str(Path.home() / ".playbox")
     log = os.environ.get("PLAYBOX_LOG") or str(Path(home) / "history" / "hermes-session.log")
     Path(log).parent.mkdir(parents=True, exist_ok=True)
     try:
-        subprocess.run(["playbox", "record", "--home", home, "--kind", "hermes_tool_call", "--log", log],
-                       input=json.dumps(entry), text=True, capture_output=True, timeout=5, check=False,
-                       env=_child_env(home))
+        proc = subprocess.run(["playbox", "record", "--home", home, "--kind", "hermes_tool_call", "--log", log],
+                              input=json.dumps(entry), text=True, capture_output=True, timeout=5, check=False,
+                              env=_child_env(home))
+        ok = proc.returncode == 0
     except (OSError, subprocess.SubprocessError):
-        pass  # recording must never break the agent; `playbox verify` shows any gap
+        ok = False
+    if not ok:
+        _RECORD_OK["ok"] = False
+    return ok
 
 
 def _event(e):
@@ -68,7 +79,7 @@ def _take_decision(session_id):
 
 
 def register(ctx):
-    w = Witness(_record, _event, _take_decision)
+    w = Witness(_record, _event, _take_decision, record_health=lambda: _RECORD_OK["ok"])
     aliases = {}          # session_id -> conversation_id so hooks omitting conversation_id share state
     mid_tool_turn = set() # keys whose last event was post_tool_call (intra-turn LLM continuation)
 
@@ -115,8 +126,9 @@ def register(ctx):
         try:
             return w.before_tool(k, kw.get("tool_name"), kw.get("args"))
         except Exception:
-            # Fail closed while a room's text is in context; hooks are otherwise fail-open.
-            if w.tainted.get(k) or k in w.denied:
+            # Fail closed while a room's text is in context OR the session has touched
+            # room/external tools; hooks are otherwise fail-open.
+            if w.tainted.get(k) or k in w.denied or k in w.in_room:
                 return {"action": "block", "message": "Playbox witness could not check this call; ask the user."}
             return None
 

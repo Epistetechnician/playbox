@@ -87,13 +87,20 @@ def digest(value):
     return {"sha256": hashlib.sha256(raw.encode()).hexdigest(), "bytes": len(raw.encode())}
 
 
-class Witness:
-    """Per-session state. `record` is injected so tests need no `playbox` binary."""
+def _strict():
+    return os.environ.get("PLAYBOX_WITNESS_STRICT", "").lower() in ("1", "true", "on")
 
-    def __init__(self, record, event=None, decision=None):
+
+class Witness:
+    """Per-session state. `record` is injected so tests need no `playbox` binary.
+    `record_health` (optional callable -> bool) reports whether the hash-chained log
+    is still being written; in strict mode a broken recorder freezes write tools."""
+
+    def __init__(self, record, event=None, decision=None, record_health=None):
         self.record = record
         self.event = event or (lambda e: None)   # holds and releases, for the cockpit; never carries text or arguments
         self.decision = decision or (lambda session_id: None)
+        self.record_health = record_health
         self.in_room = set()   # session ids that have used a room tool
         self.tainted = {}      # session id -> origin label, cleared on the next user turn
         self.denied = set()    # session ids where the owner denied writes on this turn
@@ -115,6 +122,13 @@ class Witness:
             session_id in self.tainted or session_id in self.denied)
         if is_read_only(tool_name) and not pull_writes and not say_exfil:
             return None
+        # Anti-RID: in strict mode, if the hash-chained session log is not being
+        # written, freeze every non-read tool for room sessions until owner release.
+        if (_strict() and session_id in self.in_room and self.record_health is not None
+                and not self.record_health()):
+            return {"action": "block", "message": (
+                "Playbox witness: session log recording is failing; write tools are frozen "
+                "until the owner restores `playbox record`. Ask the user before retrying.")}
         if session_id in self.tainted or session_id in self.denied:
             dec = self.decision(session_id)
             if dec == "release":
