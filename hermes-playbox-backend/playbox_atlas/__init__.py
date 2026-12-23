@@ -13,6 +13,14 @@ from .aiproxy_embed import AiproxyEmbedder, AiproxyReranker
 from .hikvp import HiKVPIndex, QueryHit, format_brief
 from .kg2kv import Triple, append_verified_lesson, build_repo_triples, load_room_memory_jsonl, load_room_memory_triples
 from .plugin import query_atlas, register
+from .prism_kv import (
+    fwht_last,
+    nearest_d4,
+    quant_dequant_outliersplit_d4,
+    score_ph_1bit_32b,
+    score_ph_quest_512b,
+    select_pages_2tier,
+)
 from .rns_covariance import AtlasKVRidgeResult, atlaskv_rns_ridge_solve, benchmark_long_context_recall
 
 __all__ = [
@@ -27,8 +35,14 @@ __all__ = [
     "benchmark_long_context_recall",
     "build_repo_triples",
     "format_brief",
+    "fwht_last",
     "load_room_memory_jsonl",
     "load_room_memory_triples",
+    "nearest_d4",
+    "quant_dequant_outliersplit_d4",
     "query_atlas",
     "register",
+    "score_ph_1bit_32b",
+    "score_ph_quest_512b",
+    "select_pages_2tier",
 ]
