@@ -425,6 +425,7 @@ class ParametricAtlasKVEngine:
         selected_clusters: Sequence[ParametricClusterKV],
         *,
         apply_live_adapter: bool = False,
+        quant_mode: str | None = None,
     ):
         """Concatenate pre-encoded clusters and apply exact contiguous RoPE (`0 .. L_slots - 1`) in <1 ms."""
         torch = self.torch
@@ -459,6 +460,13 @@ class ParametricAtlasKVEngine:
                 if cos.dim() == 3:
                     cos = cos.unsqueeze(1)
                     sin = sin.unsqueeze(1)
+            if quant_mode == "prism_d4":
+                from .prism_kv import quant_dequant_outliersplit_d4
+
+                k_cat = quant_dequant_outliersplit_d4(k_cat)
+                v_cat = quant_dequant_outliersplit_d4(v_cat)
+            elif quant_mode is not None:
+                raise ValueError(f"Unsupported quant_mode: {quant_mode!r}")
             k_rot = _apply_rope(k_cat, cos, sin)
             cache.update(k_rot, v_cat, li)
         return cache, total_slots
@@ -597,13 +605,20 @@ class ParametricAtlasKVEngine:
             "train_wall_s": train_sec,
         }
 
-    def generate_with_injected_kv(self, selected_clusters: Sequence[ParametricClusterKV], query_prompt: str, *, max_new_tokens: int = 24) -> tuple[str, dict]:
+    def generate_with_injected_kv(
+        self,
+        selected_clusters: Sequence[ParametricClusterKV],
+        query_prompt: str,
+        *,
+        max_new_tokens: int = 24,
+        quant_mode: str | None = None,
+    ) -> tuple[str, dict]:
         """Generate answer tokens feeding ONLY `query_prompt` online while attending over injected `DynamicCache`."""
         import time
 
         torch = self.torch
         t0 = time.perf_counter()
-        cache, kb_slots = self.assemble_dynamic_cache(selected_clusters)
+        cache, kb_slots = self.assemble_dynamic_cache(selected_clusters, quant_mode=quant_mode)
         q_ids = self.tokenizer(query_prompt, return_tensors="pt", add_special_tokens=False)["input_ids"].to(self.device)
         online_query_tokens = int(q_ids.shape[1])
 

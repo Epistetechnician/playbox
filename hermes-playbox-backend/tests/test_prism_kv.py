@@ -47,3 +47,14 @@ def test_2tier_router_and_quest512b_zero_ub_violations():
     assert len(pages) == 13
     assert pages[0] == 0
     assert pages[-4:] == [28, 29, 30, 31]
+
+
+def test_parametric_assemble_dynamic_cache_accepts_prism_d4_quant_mode():
+    import inspect
+
+    from playbox_atlas.parametric import ParametricAtlasKVEngine
+
+    sig_asm = inspect.signature(ParametricAtlasKVEngine.assemble_dynamic_cache)
+    sig_gen = inspect.signature(ParametricAtlasKVEngine.generate_with_injected_kv)
+    assert "quant_mode" in sig_asm.parameters and sig_asm.parameters["quant_mode"].default is None
+    assert "quant_mode" in sig_gen.parameters and sig_gen.parameters["quant_mode"].default is None
