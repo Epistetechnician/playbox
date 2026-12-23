@@ -208,6 +208,8 @@ pub struct Needs {
     /// Destinations the task asks to be limited to. Every one must be listed in the grant.
     pub hosts: Vec<String>,
     pub cmd: String,
+    /// Arguments after `cmd` (`argv[1..]`), enabling arg-level Biscuit checks and full argv hashing.
+    pub args: Vec<String>,
 }
 
 pub struct Authority {
@@ -592,11 +594,25 @@ impl Authority {
             code.push_str(&format!("req_host({{r{k}}});\n"));
             ps.insert(format!("r{k}"), s(h));
         }
+        let mut argv_hasher = blake3::Hasher::new();
+        argv_hasher.update(b"playbox/argv/v1\0");
+        argv_hasher.update(n.cmd.as_bytes());
+        for (k, arg) in n.args.iter().enumerate() {
+            argv_hasher.update(b"\0");
+            argv_hasher.update(arg.as_bytes());
+            code.push_str(&format!("req_arg({k}, {{arg{k}}});\n"));
+            ps.insert(format!("arg{k}"), s(arg));
+        }
+        let argv_hash = argv_hasher.finalize().to_hex().to_string();
+        let argc = i64::try_from(n.args.len()).unwrap_or(i64::MAX);
+        ps.insert("argc".into(), i(argc));
+        ps.insert("argv_hash".into(), s(&argv_hash));
         let mut a = AuthorizerBuilder::new()
             .code_with_params(
                 &(code + r"
                 now({now}); subject({subject}); operation({op});
                 req_cpu({cpu}); req_mem({mem}); req_timeout({timeout}); req_net({net}); req_cmd({cmd});
+                req_argc({argc}); req_argv_hash({argv_hash});
                 allow if true;
                 "),
                 ps,

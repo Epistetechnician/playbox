@@ -391,6 +391,7 @@ impl Op {
                     .chain(spec.egress.iter().map(|n| format!("egress/{n}")))
                     .collect(),
                 cmd: spec.cmd.first().cloned().unwrap_or_default(),
+                args: spec.cmd.iter().skip(1).cloned().collect(),
                 ..Needs::default()
             },
             // A capability is allowed by the grant's `cap/NAME` entry (the same allow-list as hosts and secrets).

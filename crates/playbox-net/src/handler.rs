@@ -764,6 +764,7 @@ impl RoomHandler {
                 net: false,
                 hosts: Vec::new(),
                 cmd: needs.cmd.clone(),
+                args: needs.args.clone(),
                 ..grants::Needs::default()
             }
         } else {

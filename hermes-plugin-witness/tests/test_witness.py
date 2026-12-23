@@ -249,6 +249,50 @@ class WitnessTests(unittest.TestCase):
             else:
                 os.environ["PLAYBOX_WITNESS_EXTERNAL"] = saved
 
+    def test_witness_ack_detects_truncation_deletion_and_rewrite(self):
+        import importlib.util
+        import shutil
+        import tempfile
+        from pathlib import Path
+        root = os.path.join(os.path.dirname(__file__), "..")
+        spec = importlib.util.spec_from_file_location("pbwitness_ack", os.path.join(root, "__init__.py"),
+                                                      submodule_search_locations=[root])
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["pbwitness_ack"] = mod
+        spec.loader.exec_module(mod)
+
+        tmp = tempfile.mkdtemp(prefix="pbwitness-ack-")
+        try:
+            home = Path(tmp)
+            log = home / "history" / "hermes-session.log"
+            log.parent.mkdir(parents=True)
+            # Entry 1 appends cleanly and advances ack.
+            b1, h1 = mod._tail_digest(log)
+            log.write_text('{"seq":1,"h":"a"}\n', encoding="utf-8")
+            self.assertTrue(mod._check_and_advance_ack(home, log, before_size=b1, before_hash=h1))
+
+            # Entry 2 appends cleanly and advances ack.
+            b2, h2 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":2,"h":"b"}\n')
+            self.assertTrue(mod._check_and_advance_ack(home, log, before_size=b2, before_hash=h2))
+
+            # Same-size head rewrite is caught and rejected.
+            log.write_text('{"seq":1,"h":"a"}\n{"seq":2,"h":"X"}\n', encoding="utf-8")
+            b3, h3 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":3,"h":"c"}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b3, before_hash=h3))
+
+            # Truncation is caught and rejected.
+            log.write_text('{"seq":1,"h":"a"}\n', encoding="utf-8")
+            b4, h4 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":2,"h":"z"}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b4, before_hash=h4))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_strict_mode_freezes_writes_when_record_broken(self):
         # Anti-RID regression: playbox binary killed / log unwritable mid-session.
         health = {"ok": True}

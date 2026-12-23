@@ -181,6 +181,26 @@ async fn task_limits_are_enforced_not_clamped() {
         )
         .await
         .is_ok());
+
+    // Arg-level enforcement (anti-RID): restrict beyond argv[0] via req_arg / req_argc / req_argv_hash.
+    let (_host2, link2) = room("argv-checks", |_| {}).await;
+    let c2 = join_link(&link2, new_secret_key().unwrap(), true)
+        .await
+        .unwrap();
+    c2.attenuate(r#"check if req_cmd("sh"), req_arg(0, "-c"), req_arg(1, "true"), req_argc(2);"#)
+        .unwrap();
+    assert!(c2.run_task("main", TaskSpec::new(&["sh", "-c", "true"])).await.is_ok());
+    assert!(c2.run_task("main", TaskSpec::new(&["sh", "-c", "id"])).await.is_err());
+    assert!(c2.run_task("main", TaskSpec::new(&["sh", "-c", "true", "extra"])).await.is_err());
+    assert!(c2.run_task("main", TaskSpec::new(&["sh"])).await.is_err());
+
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"playbox/argv/v1\0sh\0-c\0true");
+    let expected_hash = hasher.finalize().to_hex().to_string();
+    c2.attenuate(&format!(r#"check if req_argv_hash("{expected_hash}");"#))
+        .unwrap();
+    assert!(c2.run_task("main", TaskSpec::new(&["sh", "-c", "true"])).await.is_ok());
+    assert!(c2.run_task("main", TaskSpec::new(&["sh", "-c", "false"])).await.is_err());
 }
 
 #[tokio::test]
