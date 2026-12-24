@@ -1,0 +1,54 @@
+"""
+Playbox reproducible CI pipeline: Rust workspace validation and reproducibility hygiene.
+"""
+type Playbox {
+  """
+  Rust base image address (pinned in dagger.lock).
+  """
+  rustImage: String! = "rust:1-bookworm"
+
+  """
+  Cached Rust + Python BuildKit container with repository source mounted.
+  """
+  pub ciEnv(ws: Workspace!): Container! {
+    let src = ws.directory(
+      "/",
+      exclude: ["**/.dagger", "**/.git", "**/target", "**/__pycache__", "**/.venv", "**/node_modules"],
+      gitignore: true,
+    )
+    container
+      .from(rustImage)
+      .withExec([
+        "sh",
+        "-c",
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 python3-pip python3-venv git curl ca-certificates pkg-config libssl-dev cmake clang libclang-dev protobuf-compiler >/dev/null && rm -rf /var/lib/apt/lists/*",
+      ])
+      .withExec([
+        "sh",
+        "-ec",
+        "rustup toolchain install 1.93.1 --profile minimal && rustup component add --toolchain 1.93.1 rustfmt clippy",
+      ])
+      .withMountedCache("/usr/local/cargo/registry", cacheVolume("playbox-cargo-registry"), sharing: LOCKED)
+      .withMountedCache("/usr/local/cargo/git", cacheVolume("playbox-cargo-git"), sharing: LOCKED)
+      .withDirectory("/src", src)
+      .withMountedCache("/src/target", cacheVolume("playbox-cargo-target"), sharing: LOCKED)
+      .withWorkdir("/src")
+  }
+
+  """
+  Run Rust formatting, strict clippy, workspace tests, and runhygiene validation.
+  """
+  pub repoCi(ws: Workspace!): Void @check {
+    ciEnv(ws)
+      .withExec(["cargo", "fmt", "--all", "--", "--check"])
+      .withExec(["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
+      .withExec(["cargo", "test", "--workspace", "--no-fail-fast"])
+      .withExec([
+        "sh",
+        "-ec",
+        "python3 -m venv /opt/venv && /opt/venv/bin/pip install pytest && /opt/venv/bin/python -m pytest tools/runhygiene -q && /opt/venv/bin/python tools/runhygiene/runhygiene.py challenge steer tools judge conformance scripts ui orchestrator --exclude '*/hermes_*/*' --baseline tools/runhygiene/baseline.txt --check",
+      ])
+      .sync
+    null
+  }
+}

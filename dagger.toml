@@ -1,0 +1,13 @@
+[modules.dang-sdk]
+source = "dagger.io/sdk/dang"
+
+[sdks.dang]
+module = "dang-sdk"
+
+[modules.playbox]
+main = true
+source = ".dagger/modules/playbox"
+
+[sdks.dang.scopes.".dagger/modules/playbox"]
+is-module = true
+name = "playbox"
