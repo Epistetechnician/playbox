@@ -17,9 +17,12 @@ from .prism_kv import (
     fwht_last,
     nearest_d4,
     quant_dequant_outliersplit_d4,
+    robust_z_and_snr,
     score_ph_1bit_32b,
+    score_ph_cos_int8_256b,
     score_ph_quest_512b,
     select_pages_2tier,
+    snr_fuse_pages,
 )
 from .rns_covariance import AtlasKVRidgeResult, atlaskv_rns_ridge_solve, benchmark_long_context_recall
 
@@ -42,7 +45,10 @@ __all__ = [
     "quant_dequant_outliersplit_d4",
     "query_atlas",
     "register",
+    "robust_z_and_snr",
     "score_ph_1bit_32b",
+    "score_ph_cos_int8_256b",
     "score_ph_quest_512b",
     "select_pages_2tier",
+    "snr_fuse_pages",
 ]

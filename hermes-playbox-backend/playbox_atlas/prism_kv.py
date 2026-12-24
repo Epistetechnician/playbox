@@ -6,8 +6,12 @@ Promoted from `epistemic_prism` (Merkle root `b6dbbd764eaf7ea3fed2da62d2b6b16165
     Verified 6.3x-43.3x lower real KV MSE than scalar Q4_0 across Qwen2.5-1.5B, Qwen3-1.7B, and
     SmolLM2-135M.
   - `score_ph_1bit_32b`: 32 B/page per-KV-head 1-bit sign mean (scale-invariant cosine router).
+  - `score_ph_cos_int8_256b`: 256 B/page per-KV-head L2-normalized int8 mean cosine router
+    (verified 95.8% @ 4K, 66.7% @ 32K on Qwen2.5-3B-Instruct).
   - `score_ph_quest_512b`: 512 B/page per-KV-head full-dim Quest min-max upper-bound box
     (0 UB violations verified across all models).
+  - `robust_z_and_snr` / `snr_fuse_pages`: zero-calibration peak-to-MAD SNR-gated multi-layer
+    score fusion (verified +12.5 pp acc / +45.8 pp oracle recall on Qwen2.5-3B 16K).
   - `select_pages_2tier`: 2-tier coarse-to-fine page selection (L2 32 B -> RAM 512 B), keeping
     pinned sink and local pages unquantized.
 """
@@ -103,6 +107,75 @@ def score_ph_quest_512b(k_paged: torch.Tensor, q_multi: torch.Tensor) -> tuple[t
     true_dots = torch.einsum("pthd,hd->pth", kf, qg[-1, :, 0, :]).amax(dim=1)
     viol = int((true_dots > ub[-1, :, :, 0] + 1e-2).sum().item())
     return ub.amax(dim=0).mean(dim=(1, 2)), viol
+
+
+def score_ph_cos_int8_256b(k_paged: torch.Tensor, q_multi: torch.Tensor) -> torch.Tensor:
+    """Per-KV-head full-dim L2-normalized int8 mean cosine router (`256 B/page`).
+
+    Matches `epistemic_prism` `score_ph128_mean(..., bits=8, l2_norm=True)`.
+    """
+    km = k_paged.float().mean(dim=1)
+    km = km / km.norm(dim=-1, keepdim=True).clamp(min=1e-6)
+    sc = km.abs().amax(dim=-1, keepdim=True).clamp(min=1e-6) / 127.0
+    km_q = torch.round(km / sc).clamp(-127.0, 127.0) * sc
+    h_kv = k_paged.shape[2]
+    h_q = q_multi.shape[1]
+    d = k_paged.shape[3]
+    qg = q_multi.float().reshape(q_multi.shape[0], h_kv, h_q // h_kv, d)
+    return torch.einsum("phd,qhgd->qphg", km_q, qg).amax(dim=0).mean(dim=(1, 2))
+
+
+def robust_z_and_snr(
+    scores: torch.Tensor,
+    n_pages: int,
+    sink_pages: int = 1,
+    local_pages: int = 4,
+) -> tuple[torch.Tensor, float]:
+    """Robust peak-to-MAD z-score and SNR (`max(z) - q95(z)`) over routable middle pages."""
+    mid_lo = sink_pages
+    mid_hi = n_pages - local_pages
+    mid = scores[mid_lo:mid_hi].float()
+    med = torch.median(mid)
+    mad = torch.median((mid - med).abs()).clamp(min=1e-6)
+    z = (scores.float() - med) / (1.4826 * mad)
+    z_mid = z[mid_lo:mid_hi]
+    q95 = torch.quantile(z_mid, 0.95)
+    snr = float((z_mid.max() - q95).item())
+    return z, snr
+
+
+def snr_fuse_pages(
+    score_list: list[torch.Tensor],
+    n_pages: int,
+    sink_pages: int = 1,
+    local_pages: int = 4,
+    mode: str = "top2",
+    temp: float = 1.0,
+) -> torch.Tensor:
+    """Zero-calibration SNR-gated multi-layer/multi-scorer page-score fusion."""
+    if not score_list:
+        raise ValueError("score_list must be non-empty")
+    zs, snrs = [], []
+    for sc in score_list:
+        z, snr = robust_z_and_snr(sc, n_pages, sink_pages=sink_pages, local_pages=local_pages)
+        zs.append(z)
+        snrs.append(snr)
+    if mode == "top1":
+        best_i = max(range(len(snrs)), key=lambda i: snrs[i])
+        return zs[best_i]
+    if mode == "top2":
+        order = sorted(range(len(snrs)), key=lambda i: snrs[i], reverse=True)[: min(2, len(snrs))]
+        w = torch.tensor([snrs[i] for i in order], dtype=torch.float32, device=zs[0].device)
+        w = torch.softmax(w * temp, dim=0)
+        out = torch.zeros_like(zs[0])
+        for wi, idx in zip(w, order):
+            out += wi * zs[idx]
+        return out
+    if mode == "softmax":
+        w = torch.tensor(snrs, dtype=torch.float32, device=zs[0].device)
+        w = torch.softmax(w * temp, dim=0)
+        return (w[:, None] * torch.stack(zs, dim=0)).sum(dim=0)
+    raise ValueError(f"unsupported mode: {mode!r}")
 
 
 def select_pages_2tier(

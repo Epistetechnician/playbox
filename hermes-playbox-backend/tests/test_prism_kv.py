@@ -7,9 +7,12 @@ from playbox_atlas.prism_kv import (
     fwht_last,
     nearest_d4,
     quant_dequant_outliersplit_d4,
+    robust_z_and_snr,
     score_ph_1bit_32b,
+    score_ph_cos_int8_256b,
     score_ph_quest_512b,
     select_pages_2tier,
+    snr_fuse_pages,
 )
 
 
@@ -58,3 +61,25 @@ def test_parametric_assemble_dynamic_cache_accepts_prism_d4_quant_mode():
     sig_gen = inspect.signature(ParametricAtlasKVEngine.generate_with_injected_kv)
     assert "quant_mode" in sig_asm.parameters and sig_asm.parameters["quant_mode"].default is None
     assert "quant_mode" in sig_gen.parameters and sig_gen.parameters["quant_mode"].default is None
+
+
+def test_cos_int8_256b_and_snr_fuse_pages_selects_sharp_needle_layer():
+    g = torch.Generator().manual_seed(7)
+    n_pages = 32
+    k_paged = torch.randn(n_pages, 64, 2, 128, generator=g)
+    q_multi = torch.randn(4, 12, 128, generator=g)
+    sc_cos = score_ph_cos_int8_256b(k_paged, q_multi)
+    assert sc_cos.shape == (n_pages,)
+    assert torch.isfinite(sc_cos).all()
+
+    # 3 noisy distractor layers + 1 sharp retrieval layer pointing at page 17
+    noise = [torch.randn(n_pages, generator=g) for _ in range(3)]
+    sharp = torch.randn(n_pages, generator=g) * 0.2
+    sharp[17] = 10.0
+    _, snr_noise = robust_z_and_snr(noise[0], n_pages)
+    _, snr_sharp = robust_z_and_snr(sharp, n_pages)
+    assert snr_sharp > snr_noise * 3.0
+
+    for mode in ("top1", "top2", "softmax"):
+        fused = snr_fuse_pages([*noise, sharp], n_pages, mode=mode)
+        assert int(fused[1:-4].argmax().item()) + 1 == 17
