@@ -4,15 +4,19 @@ from __future__ import annotations
 import torch
 
 from playbox_atlas.prism_kv import (
+    apply_rope,
     fwht_last,
     nearest_d4,
     quant_dequant_outliersplit_d4,
     robust_z_and_snr,
+    score_2tier_preK,
     score_ph_1bit_32b,
     score_ph_cos_int8_256b,
     score_ph_quest_512b,
+    score_preK_token_max,
     select_pages_2tier,
     snr_fuse_pages,
+    unrotate_rope,
 )
 
 
@@ -83,3 +87,22 @@ def test_cos_int8_256b_and_snr_fuse_pages_selects_sharp_needle_layer():
     for mode in ("top1", "top2", "softmax"):
         fused = snr_fuse_pages([*noise, sharp], n_pages, mode=mode)
         assert int(fused[1:-4].argmax().item()) + 1 == 17
+
+
+def test_unrotate_rope_and_2tier_preK_bf16_safe():
+    g = torch.Generator().manual_seed(11)
+    k = torch.randn(1, 2, 128, 128, generator=g)
+    freqs = torch.randn(1, 128, 64, generator=g)
+    theta = torch.cat([freqs, freqs], dim=-1)
+    cos, sin = torch.cos(theta), torch.sin(theta)
+    k_rot = apply_rope(k, cos, sin)
+    k_rec = unrotate_rope(k_rot, cos, sin)
+    assert float((k - k_rec).abs().max().item()) < 1e-5
+
+    kp = torch.randn(24, 64, 2, 128, generator=g, dtype=torch.bfloat16)
+    qp = torch.randn(4, 16, 128, generator=g, dtype=torch.bfloat16)
+    coarse = torch.randn(24, generator=g)
+    s_full = score_preK_token_max(kp, qp)
+    s_2t = score_2tier_preK(coarse, kp, qp, n_pages=24, shortlist_m=8)
+    assert s_full.shape == (24,) and s_full.dtype == torch.float32
+    assert s_2t.shape == (24,) and torch.isfinite(s_2t).all()

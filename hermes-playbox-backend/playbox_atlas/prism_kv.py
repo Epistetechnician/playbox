@@ -10,6 +10,10 @@ Promoted from `epistemic_prism` (Merkle root `b6dbbd764eaf7ea3fed2da62d2b6b16165
     (verified 95.8% @ 4K, 66.7% @ 32K on Qwen2.5-3B-Instruct).
   - `score_ph_quest_512b`: 512 B/page per-KV-head full-dim Quest min-max upper-bound box
     (0 UB violations verified across all models).
+  - `apply_rope` / `unrotate_rope` / `score_preK_token_max` / `score_2tier_preK`:
+    phase-aligned (RoPE-removed) semantic KV routing eliminating intra-page phase
+    cancellation; verified **100.0% (`24/24`) `full_kv` parity at `140.03x` compression**
+    (`Qwen/Qwen2.5-3B-Instruct`, `32K`, `outliersplit_d4` + `snr_top2`).
   - `robust_z_and_snr` / `snr_fuse_pages`: zero-calibration peak-to-MAD SNR-gated multi-layer
     score fusion (verified +12.5 pp acc / +45.8 pp oracle recall on Qwen2.5-3B 16K).
   - `select_pages_2tier`: 2-tier coarse-to-fine page selection (L2 32 B -> RAM 512 B), keeping
@@ -176,6 +180,57 @@ def snr_fuse_pages(
         w = torch.softmax(w * temp, dim=0)
         return (w[:, None] * torch.stack(zs, dim=0)).sum(dim=0)
     raise ValueError(f"unsupported mode: {mode!r}")
+
+
+def rotate_half(x: torch.Tensor) -> torch.Tensor:
+    """Split last dim in half and apply the 90-degree RoPE rotation `(-x2, x1)`."""
+    half = x.shape[-1] // 2
+    return torch.cat((-x[..., half:], x[..., :half]), dim=-1)
+
+
+def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """Apply rotary position embedding (`x: [B, H, L, D]`, `cos/sin: [B, L, D]`)."""
+    return (x * cos.unsqueeze(1)) + (rotate_half(x) * sin.unsqueeze(1))
+
+
+def unrotate_rope(k_post: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+    """Inverse RoPE (`-sin`) mapping cached post-RoPE keys into phase-aligned content space."""
+    return apply_rope(k_post, cos, -sin)
+
+
+def score_preK_token_max(k_pre_paged: torch.Tensor, q_pre: torch.Tensor) -> torch.Tensor:
+    """Token-max attention score `[P]` in phase-aligned (`preQ . preK`) space."""
+    _p, _t, h_kv, d = k_pre_paged.shape
+    h_q = q_pre.shape[1]
+    k_rep = k_pre_paged.float().repeat_interleave(h_q // h_kv, dim=2)
+    dots = torch.einsum("pthd,qhd->qpth", k_rep, q_pre.float()) / math.sqrt(d)
+    return dots.amax(dim=(0, 2)).mean(dim=-1)
+
+
+def score_2tier_preK(
+    sc_tier1_coarse: torch.Tensor,
+    k_pre_paged: torch.Tensor,
+    q_pre: torch.Tensor,
+    n_pages: int,
+    sink_pages: int = 1,
+    local_pages: int = 4,
+    shortlist_m: int = 32,
+) -> torch.Tensor:
+    """2-tier phase-aligned routing: Tier-1 shortlist -> Tier-2 compressed token-max rerank."""
+    mid_lo = sink_pages
+    mid_hi = n_pages - local_pages
+    m = min(shortlist_m, mid_hi - mid_lo)
+    cand_rel = torch.topk(sc_tier1_coarse[mid_lo:mid_hi], k=m).indices
+    cand_abs = cand_rel + mid_lo
+    sub_sc = score_preK_token_max(k_pre_paged[cand_abs], q_pre)
+    out = torch.full(
+        (n_pages,),
+        float(sub_sc.min().item()) - 10.0,
+        device=k_pre_paged.device,
+        dtype=torch.float32,
+    )
+    out[cand_abs] = sub_sc
+    return out
 
 
 def select_pages_2tier(

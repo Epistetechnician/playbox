@@ -14,15 +14,19 @@ from .hikvp import HiKVPIndex, QueryHit, format_brief
 from .kg2kv import Triple, append_verified_lesson, build_repo_triples, load_room_memory_jsonl, load_room_memory_triples
 from .plugin import query_atlas, register
 from .prism_kv import (
+    apply_rope,
     fwht_last,
     nearest_d4,
     quant_dequant_outliersplit_d4,
     robust_z_and_snr,
+    score_2tier_preK,
     score_ph_1bit_32b,
     score_ph_cos_int8_256b,
     score_ph_quest_512b,
+    score_preK_token_max,
     select_pages_2tier,
     snr_fuse_pages,
+    unrotate_rope,
 )
 from .rns_covariance import AtlasKVRidgeResult, atlaskv_rns_ridge_solve, benchmark_long_context_recall
 
@@ -34,6 +38,7 @@ __all__ = [
     "QueryHit",
     "Triple",
     "append_verified_lesson",
+    "apply_rope",
     "atlaskv_rns_ridge_solve",
     "benchmark_long_context_recall",
     "build_repo_triples",
@@ -46,9 +51,12 @@ __all__ = [
     "query_atlas",
     "register",
     "robust_z_and_snr",
+    "score_2tier_preK",
     "score_ph_1bit_32b",
     "score_ph_cos_int8_256b",
     "score_ph_quest_512b",
+    "score_preK_token_max",
     "select_pages_2tier",
     "snr_fuse_pages",
+    "unrotate_rope",
 ]
