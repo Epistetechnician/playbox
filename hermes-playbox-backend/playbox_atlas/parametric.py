@@ -465,6 +465,11 @@ class ParametricAtlasKVEngine:
 
                 k_cat = quant_dequant_outliersplit_d4(k_cat)
                 v_cat = quant_dequant_outliersplit_d4(v_cat)
+            elif quant_mode == "prism_d4_packed":
+                from .prism_packed import pack_outliersplit_d4, unpack_outliersplit_d4
+
+                k_cat = unpack_outliersplit_d4(pack_outliersplit_d4(k_cat, top_k_ch=16))
+                v_cat = unpack_outliersplit_d4(pack_outliersplit_d4(v_cat, top_k_ch=16))
             elif quant_mode is not None:
                 raise ValueError(f"Unsupported quant_mode: {quant_mode!r}")
             k_rot = _apply_rope(k_cat, cos, sin)
