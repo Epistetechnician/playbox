@@ -25,7 +25,8 @@ fn main() -> ExitCode {
     let mut state_key = String::from("frontier::ai_agents");
     let mut min_sources = String::from("2");
     let mut min_mdl = String::from("1.5");
-    let mut lake_query_bin = String::from("/Users/shaanp/Documents/GitHub/tessera/target/release/lake_query");
+    let mut lake_query_bin =
+        String::from("/Users/shaanp/Documents/GitHub/tessera/target/release/lake_query");
 
     let mut i = 1;
     while i < args.len() {
@@ -115,7 +116,9 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let q_state_key = parsed["state_key"].as_str().unwrap_or("frontier::ai_agents");
+    let q_state_key = parsed["state_key"]
+        .as_str()
+        .unwrap_or("frontier::ai_agents");
     let q_min_src = parsed["min_sources"].as_u64().unwrap_or(2).to_string();
     let q_min_mdl = parsed["min_mdl"].as_f64().unwrap_or(1.5).to_string();
 
