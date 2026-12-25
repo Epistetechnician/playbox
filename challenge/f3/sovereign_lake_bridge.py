@@ -16,8 +16,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -507,28 +505,17 @@ def load_shard_dir(shard_dir: Path) -> dict[str, Any]:
 def ingest_lake_dir(
     lake_dir: str | Path = DEFAULT_LAKE_DIR,
     *,
-    lake_query_bin: str | None = None,
+    lake_query_json: str | Path | None = None,
     strict: bool = False,
-    timeout: float = 15.0,
 ) -> dict[str, Any]:
-    """Ingest Gold shards via `lake_query --json` when available, else read shard dirs read-only."""
+    """Ingest Gold shards from a pre-generated `lake_query --json` file, else read shard dirs read-only."""
+    if lake_query_json is not None:
+        parsed = json.loads(Path(lake_query_json).read_text(encoding="utf-8"))
+        return ingest_gold_payload(parsed, default_verification_mode="lake_query", strict=strict)
+
     root = Path(lake_dir)
     if not root.is_dir():
         raise ValueError(f"lake_dir does not exist or is not a directory: {root}")
-
-    resolved_bin = lake_query_bin or shutil.which("lake_query")
-    if resolved_bin:
-        proc = subprocess.run(
-            [resolved_bin, "--lake-dir", str(root), "--json"],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"lake_query failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
-        parsed = json.loads(proc.stdout)
-        return ingest_gold_payload(parsed, default_verification_mode="lake_query", strict=strict)
 
     records: list[Any] = []
     rejected_dirs: list[dict[str, Any]] = []
@@ -567,12 +554,12 @@ def emit_bridge_events(event_log_path: str | Path, events: list[dict[str, Any]])
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Sovereign Lake Gold-intersection bridge for Playbox")
     ap.add_argument("--lake-dir", default=str(DEFAULT_LAKE_DIR))
-    ap.add_argument("--lake-query-bin", default=None)
+    ap.add_argument("--lake-query-json", default=None, help="optional pre-generated lake_query --json output file")
     ap.add_argument("--emit-log", default=None, help="optional JSONL path to append accepted events")
     ap.add_argument("--strict", action="store_true", help="fail closed on first invalid/unverified shard")
     args = ap.parse_args(argv)
 
-    res = ingest_lake_dir(args.lake_dir, lake_query_bin=args.lake_query_bin, strict=args.strict)
+    res = ingest_lake_dir(args.lake_dir, lake_query_json=args.lake_query_json, strict=args.strict)
     if args.emit_log and res["accepted"]:
         emit_bridge_events(args.emit_log, res["accepted"])
     print(json.dumps(res, indent=2, sort_keys=True))
