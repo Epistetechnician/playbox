@@ -143,6 +143,10 @@ pub struct EgressConfig {
     /// Maximum size in bytes of `log_file` before rotating to `<log_file>.1`. Defaults to 16 MiB.
     #[serde(default)]
     pub max_log_bytes: Option<u64>,
+    /// Optional Sovereign Markov Blanket egress gate (bit-priced context rotation, constant-size
+    /// bucket padding, bounded timing jitter, and RFC 9458 OHTTP relay tagging).
+    #[serde(default)]
+    pub membrane: Option<crate::membrane::MembraneEgressConfig>,
 }
 
 #[derive(Deserialize)]
@@ -167,6 +171,7 @@ impl EgressConfig {
                 upstreams,
                 log_file: None,
                 max_log_bytes: None,
+                membrane: None,
             },
             RawEgressConfig::Full(c) => c,
         };
@@ -192,6 +197,25 @@ impl EgressConfig {
     pub fn validate(&self) -> Result<()> {
         if self.max_log_bytes == Some(0) {
             bail!("max_log_bytes must be positive");
+        }
+        if let Some(ref m) = self.membrane {
+            if let Some(ref hex) = m.ohttp_gateway_pubkey_hex {
+                crate::ohttp::parse_pubkey_hex(hex)
+                    .context("invalid membrane.ohttp_gateway_pubkey_hex")?;
+                let relay = m.ohttp_relay.as_deref().ok_or_else(|| {
+                    anyhow!(
+                        "membrane.ohttp_gateway_pubkey_hex requires membrane.ohttp_relay to be set"
+                    )
+                })?;
+                let relay_url = url::Url::parse(relay)
+                    .with_context(|| format!("invalid membrane.ohttp_relay URL {relay:?}"))?;
+                if !matches!(relay_url.scheme(), "http" | "https") || relay_url.host_str().is_none()
+                {
+                    bail!(
+                        "membrane.ohttp_relay must be an http:// or https:// URL with a host (got {relay:?})"
+                    );
+                }
+            }
         }
         let mut seen = BTreeSet::new();
         for u in &self.upstreams {
@@ -422,6 +446,7 @@ struct SharedState {
     dropped_entries: AtomicU64,
     sem: Semaphore,
     arc_maverick: Option<Arc<crate::maverick::ArcMaverickHook>>,
+    membrane: Option<Mutex<crate::membrane::EgressMembrane>>,
 }
 
 fn rotated_log_path(path: &Path) -> PathBuf {
@@ -721,6 +746,10 @@ impl Proxy {
             .map(|(k, name)| (k, format!("http://{guest_host}:{port}/t/{token}/{name}")))
             .collect();
 
+        let membrane = cfg.membrane.clone().map(|mcfg| {
+            let root_secret = *blake3::hash(token.as_bytes()).as_bytes();
+            Mutex::new(crate::membrane::EgressMembrane::new(mcfg, root_secret))
+        });
         let state = Arc::new(SharedState {
             token_hash: blake3::hash(token.as_bytes()),
             upstreams: prepared,
@@ -731,6 +760,7 @@ impl Proxy {
             dropped_entries: AtomicU64::new(0),
             sem: Semaphore::new(MAX_CONCURRENT),
             arc_maverick,
+            membrane,
         });
         let (stop_tx, mut stop_rx) = oneshot::channel();
         let runner_state = Arc::clone(&state);
@@ -763,6 +793,15 @@ impl Proxy {
     #[must_use]
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Live telemetry from the Sovereign Membrane egress gate, if enabled on this proxy.
+    #[must_use]
+    pub fn membrane_telemetry(&self) -> Option<crate::membrane::EgressMembraneTelemetry> {
+        self.state
+            .membrane
+            .as_ref()
+            .and_then(|m| m.lock().ok().map(|g| g.telemetry()))
     }
 
     #[must_use]
@@ -1152,13 +1191,101 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
     // Host-held credential injected last: guest headers can never override or coexist with it.
     out_headers.insert(up.auth_header.clone(), up.auth_value.clone());
 
-    let mut resp = match up
-        .client
-        .request(method, dst_url)
-        .headers(out_headers)
-        .body(req.body)
-        .send()
-        .await
+    // Sovereign Markov Blanket egress gate (`T1b` metadata defense + `A1` bit-budgeted context rotation).
+    let mut ohttp_dispatch: Option<(String, [u8; 32], usize)> = None;
+    if let Some(ref m_lock) = state.membrane {
+        let plan = m_lock.lock().ok().map(|mut m| m.gate_request(req.body.len()));
+        if let Some(plan) = plan {
+            if !plan.jitter.is_zero() {
+                tokio::time::sleep(plan.jitter).await;
+            }
+            if let Ok(hv) = HeaderValue::from_str(&plan.ephemeral_context_hex) {
+                out_headers.insert(HeaderName::from_static("x-playbox-membrane-ctx"), hv);
+            }
+            if let Ok(hv) = HeaderValue::from_str(&plan.epoch.to_string()) {
+                out_headers.insert(HeaderName::from_static("x-playbox-membrane-epoch"), hv);
+            }
+            if plan.pad_bytes > 0 {
+                if let Ok(hv) = HeaderValue::from_str(&plan.pad_bytes.to_string()) {
+                    out_headers.insert(HeaderName::from_static("x-playbox-ohttp-pad-bytes"), hv);
+                }
+            }
+            if let Some(ref relay) = plan.ohttp_relay {
+                if let Ok(hv) = HeaderValue::from_str(relay) {
+                    out_headers.insert(HeaderName::from_static("x-playbox-ohttp-relay"), hv);
+                }
+                if let Some(ref pubkey_hex) = plan.ohttp_gateway_pubkey_hex {
+                    if let Ok(pk) = crate::ohttp::parse_pubkey_hex(pubkey_hex) {
+                        ohttp_dispatch = Some((relay.clone(), pk, plan.pad_to_bucket_bytes));
+                    }
+                }
+            }
+        }
+    }
+
+    let req_builder = if let Some((relay_url, gw_pubkey, pad_bucket)) = ohttp_dispatch {
+        let authority = match (dst_url.host_str(), dst_url.port()) {
+            (Some(h), Some(p)) => format!("{h}:{p}"),
+            (Some(h), None) => h.to_string(),
+            (None, _) => String::new(),
+        };
+        let path_and_query = match dst_url.query() {
+            Some(q) => format!("{}?{q}", dst_url.path()),
+            None => dst_url.path().to_string(),
+        };
+        let inner_headers: Vec<(String, String)> = out_headers
+            .iter()
+            .filter_map(|(hn, hv)| {
+                hv.to_str()
+                    .ok()
+                    .map(|v| (hn.as_str().to_string(), v.to_string()))
+            })
+            .collect();
+        let bhttp_req = crate::ohttp::BhttpRequest {
+            method: req.method.clone(),
+            scheme: dst_url.scheme().to_string(),
+            authority,
+            path: path_and_query,
+            headers: inner_headers,
+            body: req.body,
+        };
+        let ohttp_wire = match crate::ohttp::encapsulate_bhttp_request(
+            &bhttp_req, &gw_pubkey, 0, pad_bucket,
+        ) {
+            Ok(w) => w,
+            Err(_) => {
+                let resp_bytes = write_error(&mut stream, 502, "ohttp_encapsulation_failed").await;
+                state.record(EgressLogEntry {
+                    ts_ms,
+                    upstream: upstream_name.to_string(),
+                    method: req.method,
+                    path: clean_path,
+                    status: 502,
+                    req_bytes,
+                    resp_bytes,
+                    duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    denied: Some("ohttp_encapsulation_failed".into()),
+                });
+                return;
+            }
+        };
+        let mut relay_headers = HeaderMap::new();
+        relay_headers.insert(
+            HeaderName::from_static("content-type"),
+            HeaderValue::from_static(crate::ohttp::OHTTP_MEDIA_TYPE),
+        );
+        up.client
+            .post(relay_url)
+            .headers(relay_headers)
+            .body(ohttp_wire)
+    } else {
+        up.client
+            .request(method, dst_url)
+            .headers(out_headers)
+            .body(req.body)
+    };
+
+    let mut resp = match req_builder.send().await
     {
         Ok(r) => r,
         Err(_) => {
@@ -1355,6 +1482,7 @@ mod tests {
             }],
             log_file: Some(log_path.clone()),
             max_log_bytes: None,
+            membrane: None,
         };
 
         let proxy = Proxy::start(&cfg, &secrets, &["anthropic".to_string()])
@@ -1456,6 +1584,7 @@ mod tests {
             dropped_entries: AtomicU64::new(0),
             sem: Semaphore::new(1),
             arc_maverick: None,
+            membrane: None,
         };
         let total = MAX_MEMORY_LOG_ENTRIES + 25;
         for i in 0..total {
@@ -1540,6 +1669,7 @@ mod tests {
             upstreams: vec![preset],
             log_file: None,
             max_log_bytes: None,
+            membrane: None,
         };
         let mut corr = BTreeMap::new();
         corr.insert("X-Playbox-Room-Id".into(), "room-alpha".into());
@@ -1601,6 +1731,130 @@ mod tests {
         assert!(got.contains(&"x-playbox-cache-mode:off".to_string()));
         assert!(!got.iter().any(|h| h.contains("SPOOFED-RUN")));
         assert!(!got.iter().any(|h| h.contains("replay")));
+
+        let _ = std::fs::remove_dir_all(&sec_dir);
+    }
+
+    #[tokio::test]
+    async fn membrane_egress_rotates_context_pads_buckets_and_tags_ohttp_relay() {
+        let sec_dir = std::env::temp_dir().join(format!(
+            "playbox-membrane-e2e-{}",
+            random_hex_16().unwrap()
+        ));
+        std::fs::create_dir_all(&sec_dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&sec_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let tok_path = sec_dir.join("llm_tok");
+        std::fs::write(&tok_path, "pbx-membrane-tok-999\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let secrets = SecretStore::new(sec_dir.clone());
+
+        let captured: Arc<Mutex<Vec<Vec<(String, String)>>>> = Arc::new(Mutex::new(Vec::new()));
+        let cap_bg = Arc::clone(&captured);
+        let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let up_port = upstream.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            for _ in 0..3 {
+                let Ok((mut s, _)) = upstream.accept().await else {
+                    break;
+                };
+                let req = read_http_request(&mut s).await.unwrap();
+                cap_bg.lock().unwrap().push(req.headers);
+                let resp =
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                let _ = s.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let preset = EgressUpstream::aiproxy_preset(
+            "llm",
+            format!("http://127.0.0.1:{up_port}"),
+            "llm_tok",
+        );
+        let cfg = EgressConfig {
+            upstreams: vec![preset],
+            log_file: None,
+            max_log_bytes: None,
+            membrane: Some(crate::membrane::MembraneEgressConfig {
+                budget_millibits_per_epoch: 2_000,
+                cost_per_request_millibits: 1_000,
+                pad_to_bucket_bytes: 4096,
+                max_jitter_ms: 5,
+                ohttp_relay: Some("https://relay.ohttp.sovereign.local".into()),
+                ohttp_gateway_pubkey_hex: None,
+            }),
+        };
+
+        let proxy = Proxy::start(&cfg, &secrets, &["llm".to_string()])
+            .await
+            .unwrap();
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap();
+
+        for i in 0..3 {
+            let r = client
+                .post(format!("{}/v1/messages", proxy.base_url("llm")))
+                .header("content-type", "application/json")
+                .body(format!(r#"{{"req":{i}}}"#))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status().as_u16(), 200);
+        }
+
+        let reqs = captured.lock().unwrap().clone();
+        assert_eq!(reqs.len(), 3);
+        let find_hdr = |hdrs: &[(String, String)], name: &str| -> Option<String> {
+            hdrs.iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+        };
+
+        // Requests 0 and 1 share epoch 0; Request 2 exceeds 2_000 mbit budget and rotates to epoch 1!
+        assert_eq!(
+            find_hdr(&reqs[0], "x-playbox-membrane-epoch").as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            find_hdr(&reqs[1], "x-playbox-membrane-epoch").as_deref(),
+            Some("0")
+        );
+        assert_eq!(
+            find_hdr(&reqs[2], "x-playbox-membrane-epoch").as_deref(),
+            Some("1")
+        );
+
+        let ctx0 = find_hdr(&reqs[0], "x-playbox-membrane-ctx").unwrap();
+        let ctx2 = find_hdr(&reqs[2], "x-playbox-membrane-ctx").unwrap();
+        assert_ne!(ctx0, ctx2, "ephemeral context handle must rotate on epoch 1");
+
+        // Constant-size 4096-byte bucket padding + OHTTP relay header present on every request.
+        for hdrs in &reqs {
+            let pad: usize = find_hdr(hdrs, "x-playbox-ohttp-pad-bytes")
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(pad > 0 && pad < 4096);
+            assert_eq!(
+                find_hdr(hdrs, "x-playbox-ohttp-relay").as_deref(),
+                Some("https://relay.ohttp.sovereign.local")
+            );
+        }
+
+        let tel = proxy.membrane_telemetry().unwrap();
+        assert_eq!(tel.epoch, 1);
+        assert_eq!(tel.rotations, 1);
+        assert_eq!(tel.total_requests, 3);
+        assert!(tel.total_pad_bytes > 0);
 
         let _ = std::fs::remove_dir_all(&sec_dir);
     }

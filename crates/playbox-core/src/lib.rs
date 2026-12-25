@@ -18,5 +18,6 @@ pub mod steer;
 pub mod store;
 pub mod taint;
 pub mod tpm_ek;
+pub mod unlinkable;
 pub mod witness;
 pub mod workspace;
