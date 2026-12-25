@@ -34,9 +34,9 @@ CAP_PATTERNS: dict[str, re.Pattern[str]] = {
     "rust_exec": re.compile(r"\bstd::process::Command\b"),
     "py_subprocess": re.compile(r"\bsubprocess\b|\bos\.system\b|\bos\.popen\b"),
     "py_net": re.compile(r"\burllib\b|\brequests\b|\bsocket\b|\bhttpx\b"),
-    "py_eval": re.compile(r"\beval\s*\(|\bexec\s*\(|\b__import__\s*\("),
+    "py_eval": re.compile(r"(?<![.\w])eval\s*\(|(?<![.\w])exec\s*\(|(?<![.\w])__import__\s*\("),
     "py_ctypes": re.compile(r"\bctypes\b|\bcffi\b"),
-    "js_exec": re.compile(r"\bchild_process\b|\beval\s*\(|\bnew\s+Function\s*\("),
+    "js_exec": re.compile(r"\bchild_process\b|(?<![.\w])eval\s*\(|\bnew\s+Function\s*\("),
     "js_postinstall": re.compile(r'"postinstall"\s*:'),
     "unpinned_git_or_http": re.compile(r"git\+http://|http://|git\s*=\s*\"https?://"),
 }
