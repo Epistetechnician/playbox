@@ -3583,7 +3583,7 @@ dependencies = [
  "async-trait",
  "blake3",
  "ed25519-dalek",
- "getrandom 0.4.3",
+ "getrandom 0.4.4",
  "libc",
  "playbox-core",
  "proptest",
