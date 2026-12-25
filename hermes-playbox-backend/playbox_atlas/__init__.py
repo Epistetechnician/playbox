@@ -13,6 +13,13 @@ from .aiproxy_embed import AiproxyEmbedder, AiproxyReranker
 from .hikvp import HiKVPIndex, QueryHit, format_brief
 from .kg2kv import Triple, append_verified_lesson, build_repo_triples, load_room_memory_jsonl, load_room_memory_triples
 from .plugin import query_atlas, register
+from .prism_accel import (
+    fwht128_dot_metal,
+    mlx_available,
+    score_preK_token_max_chunked,
+    score_preK_token_max_metal,
+    score_unrotate_cos_metal,
+)
 from .prism_kv import (
     apply_rope,
     fwht_last,
@@ -24,6 +31,7 @@ from .prism_kv import (
     score_ph_cos_int8_256b,
     score_ph_quest_512b,
     score_preK_token_max,
+    score_subpage_tier1,
     select_pages_2tier,
     snr_fuse_pages,
     unrotate_rope,
@@ -43,9 +51,11 @@ __all__ = [
     "benchmark_long_context_recall",
     "build_repo_triples",
     "format_brief",
+    "fwht128_dot_metal",
     "fwht_last",
     "load_room_memory_jsonl",
     "load_room_memory_triples",
+    "mlx_available",
     "nearest_d4",
     "quant_dequant_outliersplit_d4",
     "query_atlas",
@@ -56,6 +66,10 @@ __all__ = [
     "score_ph_cos_int8_256b",
     "score_ph_quest_512b",
     "score_preK_token_max",
+    "score_preK_token_max_chunked",
+    "score_preK_token_max_metal",
+    "score_subpage_tier1",
+    "score_unrotate_cos_metal",
     "select_pages_2tier",
     "snr_fuse_pages",
     "unrotate_rope",
