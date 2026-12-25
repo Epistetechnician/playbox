@@ -10,6 +10,7 @@ pub mod history;
 pub mod memory;
 pub mod platform;
 pub mod pq;
+pub mod pq_mls;
 pub mod promotion;
 pub mod receipt;
 pub mod record;
