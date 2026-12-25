@@ -695,11 +695,12 @@ mod tests {
         use crate::confidential::GOOGLE_ISSUER;
         use rsa::{
             pkcs1v15::SigningKey as RsaSigner,
-            rand_core::OsRng,
+            sha2::Sha256 as RsaSha256,
             signature::{SignatureEncoding, Signer as _},
-            RsaPrivateKey,
+            PrivateKey,
         };
-        let google = RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+        let google =
+            PrivateKey::new(&mut rsa::rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
         let cs_token = |binding: &str| {
             let claims = json!({
                 "iss": GOOGLE_ISSUER, "aud": "playbox", "exp": NOW + 600, "nbf": NOW - 5, "eat_nonce": [binding],
@@ -712,7 +713,8 @@ mod tests {
             });
             let h = B64.encode(json!({"alg": "RS256", "kid": "g1"}).to_string());
             let p = B64.encode(claims.to_string());
-            let sig = RsaSigner::<Sha256>::new(google.clone()).sign(format!("{h}.{p}").as_bytes());
+            let sig =
+                RsaSigner::<RsaSha256>::new(google.clone()).sign(format!("{h}.{p}").as_bytes());
             format!("{h}.{p}.{}", B64.encode(sig.to_bytes()))
         };
         let both = |cpu_pinned: bool, gpu: NvidiaGpuVerifier| {

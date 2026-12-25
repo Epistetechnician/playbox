@@ -32,11 +32,11 @@ use crate::record::{hex, unhex_vec};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as B64, Engine};
 use rsa::{
     pkcs1v15::{Signature, VerifyingKey},
+    sha2::Sha256 as RsaSha256,
     signature::Verifier,
-    BigUint, RsaPublicKey,
+    BoxedUint, PublicKey,
 };
 use serde_json::Value;
-use sha2::Sha256;
 use std::{
     collections::BTreeSet,
     time::{SystemTime, UNIX_EPOCH},
@@ -47,7 +47,7 @@ pub const TDX_KIND: &str = "tdx";
 pub const GOOGLE_ISSUER: &str = "https://confidentialcomputing.googleapis.com";
 
 pub struct ConfidentialSpaceVerifier {
-    keys: Vec<(String, RsaPublicKey)>,
+    keys: Vec<(String, PublicKey)>,
     issuer: String,
     audience: String,
     images: BTreeSet<String>,
@@ -98,8 +98,11 @@ impl ConfidentialSpaceVerifier {
             let e = B64
                 .decode(k["e"].as_str().ok_or("JWKS key without e")?)
                 .map_err(|e| e.to_string())?;
-            let key = RsaPublicKey::new(BigUint::from_bytes_be(&n), BigUint::from_bytes_be(&e))
-                .map_err(|e| e.to_string())?;
+            let key = PublicKey::new(
+                BoxedUint::from_be_slice_vartime(&n),
+                BoxedUint::from_be_slice_vartime(&e),
+            )
+            .map_err(|e| e.to_string())?;
             self.keys.push((kid, key));
         }
         if self.keys.is_empty() {
@@ -109,7 +112,7 @@ impl ConfidentialSpaceVerifier {
     }
 
     #[must_use]
-    pub fn with_key(mut self, kid: &str, key: RsaPublicKey) -> Self {
+    pub fn with_key(mut self, kid: &str, key: PublicKey) -> Self {
         self.keys.push((kid.to_string(), key));
         self
     }
@@ -169,7 +172,7 @@ impl ConfidentialSpaceVerifier {
                 .as_slice(),
         )
         .map_err(|e| e.to_string())?;
-        VerifyingKey::<Sha256>::new(key.clone())
+        VerifyingKey::<RsaSha256>::new(key.clone())
             .verify(format!("{h}.{p}").as_bytes(), &sig)
             .map_err(|_| "token signature does not verify")?;
 
@@ -427,10 +430,9 @@ mod tests {
     use ed25519_dalek::SigningKey;
     use rsa::{
         pkcs1v15::SigningKey as RsaSigner,
-        rand_core::OsRng,
         signature::{SignatureEncoding, Signer},
         traits::PublicKeyParts,
-        RsaPrivateKey,
+        PrivateKey,
     };
     use serde_json::json;
     use std::sync::OnceLock;
@@ -438,9 +440,11 @@ mod tests {
     const NOW: u64 = 1_800_000_000;
     const IMAGE: &str = "sha256:aaaa";
 
-    fn google() -> &'static RsaPrivateKey {
-        static K: OnceLock<RsaPrivateKey> = OnceLock::new();
-        K.get_or_init(|| RsaPrivateKey::new(&mut OsRng, 2048).unwrap())
+    fn google() -> &'static PrivateKey {
+        static K: OnceLock<PrivateKey> = OnceLock::new();
+        K.get_or_init(|| {
+            PrivateKey::new(&mut rsa::rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap()
+        })
     }
 
     fn meas() -> Measurements {
@@ -465,10 +469,10 @@ mod tests {
         })
     }
 
-    fn jwt(kid: &str, alg: &str, claims: &Value, key: &RsaPrivateKey) -> String {
+    fn jwt(kid: &str, alg: &str, claims: &Value, key: &PrivateKey) -> String {
         let h = B64.encode(json!({"alg": alg, "kid": kid}).to_string());
         let p = B64.encode(claims.to_string());
-        let sig = RsaSigner::<Sha256>::new(key.clone()).sign(format!("{h}.{p}").as_bytes());
+        let sig = RsaSigner::<RsaSha256>::new(key.clone()).sign(format!("{h}.{p}").as_bytes());
         format!("{h}.{p}.{}", B64.encode(sig.to_bytes()))
     }
 
@@ -566,7 +570,8 @@ mod tests {
     #[test]
     fn forged_signature_unknown_key_and_weak_algorithms_are_rejected() {
         let v = verifier().with_image_digest(IMAGE);
-        let attacker = RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+        let attacker =
+            PrivateKey::new(&mut rsa::rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
         assert_eq!(
             achieved(
                 &v,
@@ -609,7 +614,7 @@ mod tests {
     #[test]
     fn jwks_loading_pins_keys() {
         let pk = google().to_public_key();
-        let jwks = json!({"keys": [{"kid": "k1", "kty": "RSA", "alg": "RS256", "n": B64.encode(pk.n().to_bytes_be()), "e": B64.encode(pk.e().to_bytes_be())}]}).to_string();
+        let jwks = json!({"keys": [{"kid": "k1", "kty": "RSA", "alg": "RS256", "n": B64.encode(pk.n().to_be_bytes()), "e": B64.encode(pk.e().to_be_bytes())}]}).to_string();
         let v = ConfidentialSpaceVerifier::new("playbox")
             .with_jwks(&jwks)
             .unwrap()

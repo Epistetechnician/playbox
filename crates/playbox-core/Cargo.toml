@@ -14,7 +14,7 @@ p256 = { version = "0.14", default-features = false, features = ["ecdsa", "ecdh"
 sha2 = "0.10"
 p384 = { version = "0.14", default-features = false, features = ["ecdsa", "sha384", "std"] }
 x509-parser = { version = "0.18.1", features = ["verify"] }
-rsa = { version = "0.9.10", features = ["sha2"] }
+rsa = { version = "0.10.0", features = ["pkcs1v15"] }
 aes = "0.9"
 cfb-mode = "0.9"
 hmac = "0.12"
