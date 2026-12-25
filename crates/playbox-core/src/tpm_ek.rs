@@ -23,7 +23,7 @@ use p256::{
     PublicKey,
 };
 use rand_core::{OsRng, RngCore};
-use rsa::{pkcs1::DecodeRsaPublicKey, Oaep, RsaPublicKey};
+use rsa::{pkcs1::DecodeRsaPublicKey, sha2::Sha256 as RsaSha256, Oaep, PublicKey as RsaPubKey};
 use sha2::{Digest, Sha256};
 use x509_parser::{prelude::*, time::ASN1Time};
 
@@ -166,7 +166,7 @@ pub fn parse_ak(tpmt: &[u8]) -> Result<AkPublic, AttestError> {
 /// The public key of an endorsement key.
 #[derive(Debug, Clone)]
 pub enum EkKey {
-    Rsa(RsaPublicKey),
+    Rsa(RsaPubKey),
     Ecc(PublicKey),
 }
 
@@ -282,7 +282,7 @@ pub fn check_ek_chain(
     let oid = spki.algorithm.algorithm.to_id_string();
     let key = match oid.as_str() {
         "1.2.840.113549.1.1.1" => {
-            let k = RsaPublicKey::from_pkcs1_der(&spki.subject_public_key.data)
+            let k = RsaPubKey::from_pkcs1_der(&spki.subject_public_key.data)
                 .map_err(|e| format!("bad RSA EK: {e}"))?;
             if rsa::traits::PublicKeyParts::size(&k) != 256 {
                 return Err("RSA EK is not 2048 bits".into());
@@ -403,8 +403,8 @@ pub fn make_credential(
             OsRng.fill_bytes(&mut seed);
             let enc = k
                 .encrypt(
-                    &mut OsRng,
-                    Oaep::new_with_label::<Sha256, _>("IDENTITY\0"),
+                    &mut rsa::rand_core::UnwrapErr(getrandom::SysRng),
+                    Oaep::<RsaSha256>::new_with_label(b"IDENTITY\0".to_vec()),
                     &seed,
                 )
                 .map_err(|e| format!("RSA encryption failed: {e}"))?;
