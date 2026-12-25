@@ -713,7 +713,8 @@ mod tests {
             });
             let h = B64.encode(json!({"alg": "RS256", "kid": "g1"}).to_string());
             let p = B64.encode(claims.to_string());
-            let sig = RsaSigner::<RsaSha256>::new(google.clone()).sign(format!("{h}.{p}").as_bytes());
+            let sig =
+                RsaSigner::<RsaSha256>::new(google.clone()).sign(format!("{h}.{p}").as_bytes());
             format!("{h}.{p}.{}", B64.encode(sig.to_bytes()))
         };
         let both = |cpu_pinned: bool, gpu: NvidiaGpuVerifier| {
