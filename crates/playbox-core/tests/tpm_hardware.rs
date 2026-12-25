@@ -168,9 +168,10 @@ fn rsa_credential_is_bound_to_the_attestation_key_and_is_integrity_protected() {
     assert!(s.provider.respond(&payload("rsa", &bad)).is_err());
 
     // A credential made for some other EK cannot be decrypted by this TPM.
-    let other = rsa::RsaPrivateKey::new(&mut rand_core::OsRng, 2048).unwrap();
+    let other =
+        rsa::PrivateKey::new(&mut rsa::rand_core::UnwrapErr(getrandom::SysRng), 2048).unwrap();
     let elsewhere = tpm_ek::make_credential(
-        &EkKey::Rsa(rsa::RsaPublicKey::from(&other)),
+        &EkKey::Rsa(rsa::PublicKey::from(&other)),
         &s.ak.name,
         &secret,
     )
