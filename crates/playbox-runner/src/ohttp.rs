@@ -29,7 +29,7 @@
 use anyhow::{anyhow, bail, Result};
 use x25519_dalek::{PublicKey, StaticSecret};
 
-/// RFC 9458 media type for encapsulated OHTTP requests.
+/// RFC 9458 media type for encapsulated OHTTP request payloads.
 pub const OHTTP_MEDIA_TYPE: &str = "application/ohttp-req";
 
 /// RFC 9180 DHKEM(X25519) KEM identifier.
@@ -61,12 +61,10 @@ pub struct BhttpRequest {
     pub body: Vec<u8>,
 }
 
-/// Draw 32 bytes of OS randomness without unsafe code or extra crate dependencies.
+/// Draw 32 bytes of OS randomness without unsafe code or filesystem access.
 fn random_bytes_32() -> Result<[u8; 32]> {
     let mut b = [0u8; 32];
-    let mut f = std::fs::File::open("/dev/urandom")
-        .map_err(|e| anyhow!("failed to open /dev/urandom for OHTTP keygen: {e}"))?;
-    std::io::Read::read_exact(&mut f, &mut b)
+    getrandom::fill(&mut b)
         .map_err(|e| anyhow!("failed to read OS entropy for OHTTP keygen: {e}"))?;
     Ok(b)
 }
@@ -576,7 +574,7 @@ mod tests {
         let wire2 = encapsulate_bhttp_request(&req, &gw_pubkey, 7, 512).unwrap();
         assert_eq!(wire1.len(), 512);
         assert_eq!(wire2.len(), 512);
-        // Fresh ephemeral X25519 keys make identical requests unlinkable.
+        // Fresh ephemeral X25519 keys make identical queries unlinkable.
         assert_ne!(wire1, wire2);
 
         let (key_id, dec) = decapsulate_bhttp_request(&gw_secret, &wire1).unwrap();
