@@ -1,0 +1,35 @@
+name: Supply-Chain Sentinel
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  sentinel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify shared HashPqai revocations log & DAG
+        run: |
+          echo "d2039daace6548d1ec5054a35830a74522ec9255b9e1523ed7c88f1bf4338ecf  .github/security/revocations.json" | sha256sum -c -
+          python3 .github/scripts/supply_chain_sentinel.py verify-dag . .github/security/revocations.json
+      - name: PR capability-delta firewall (fail closed on new ambient authority)
+        if: github.event_name == 'pull_request'
+        run: |
+          BASE_DIR="$(mktemp -d)"
+          trap 'rm -rf "$BASE_DIR"' EXIT
+          git archive "${{ github.event.pull_request.base.sha }}" | tar -x -C "$BASE_DIR"
+          python3 .github/scripts/supply_chain_sentinel.py cap-diff "$BASE_DIR" . --exclude-prefix .github/
