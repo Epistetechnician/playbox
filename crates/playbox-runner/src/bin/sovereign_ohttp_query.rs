@@ -23,6 +23,52 @@ use playbox_runner::ohttp::{
 use x25519_dalek::StaticSecret;
 
 const OHTTP_BUCKET_BYTES: usize = 512;
+const MAX_OHTTP_WIRE_BYTES: usize = 65_536;
+const MAX_STATE_KEY_BYTES: usize = 128;
+const MIN_SOURCES_MIN: u64 = 1;
+const MIN_SOURCES_MAX: u64 = 10_000;
+const MIN_MDL_MAX: f64 = 1e6;
+
+fn validate_state_key(k: &str) -> Result<&str, String> {
+    if k.is_empty() {
+        return Err("state_key must not be empty".to_string());
+    }
+    if k.len() > MAX_STATE_KEY_BYTES {
+        return Err(format!(
+            "state_key exceeds maximum length of {MAX_STATE_KEY_BYTES} bytes"
+        ));
+    }
+    if k.starts_with('-') {
+        return Err("state_key must not start with '-'".to_string());
+    }
+    if !k
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'-' | b'.'))
+    {
+        return Err(
+            "state_key contains disallowed characters (allowed: [A-Za-z0-9_:-.])".to_string(),
+        );
+    }
+    Ok(k)
+}
+
+fn validate_min_sources(n: u64) -> Result<u64, String> {
+    if !(MIN_SOURCES_MIN..=MIN_SOURCES_MAX).contains(&n) {
+        return Err(format!(
+            "min_sources {n} out of allowed range {MIN_SOURCES_MIN}..={MIN_SOURCES_MAX}"
+        ));
+    }
+    Ok(n)
+}
+
+fn validate_min_mdl(v: f64) -> Result<f64, String> {
+    if !v.is_finite() || !(0.0..=MIN_MDL_MAX).contains(&v) {
+        return Err(format!(
+            "min_mdl {v} must be finite and within 0.0..={MIN_MDL_MAX}"
+        ));
+    }
+    Ok(v)
+}
 
 fn run_predicate_query(
     lake_query_bin: &str,
@@ -38,13 +84,60 @@ fn run_predicate_query(
             return ExitCode::from(2);
         }
     };
-    let q_state_key = parsed["state_key"]
-        .as_str()
-        .unwrap_or("frontier::ai_agents");
-    let q_min_src = parsed["min_sources"].as_u64().unwrap_or(2).to_string();
-    let q_min_mdl = parsed["min_mdl"].as_f64().unwrap_or(1.5).to_string();
+    let q_state_key = match parsed.get("state_key") {
+        Some(v) => match v.as_str() {
+            Some(s) => s,
+            None => {
+                eprintln!("invalid state_key: expected string");
+                return ExitCode::from(2);
+            }
+        },
+        None => "frontier::ai_agents",
+    };
+    let q_state_key = match validate_state_key(q_state_key) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("invalid state_key: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let q_min_src_val = match parsed.get("min_sources") {
+        Some(v) => match v.as_u64() {
+            Some(n) => n,
+            None => {
+                eprintln!("invalid min_sources: expected unsigned integer");
+                return ExitCode::from(2);
+            }
+        },
+        None => 2,
+    };
+    let q_min_src = match validate_min_sources(q_min_src_val) {
+        Ok(n) => n.to_string(),
+        Err(e) => {
+            eprintln!("invalid min_sources: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let q_min_mdl_val = match parsed.get("min_mdl") {
+        Some(v) => match v.as_f64() {
+            Some(f) => f,
+            None => {
+                eprintln!("invalid min_mdl: expected number");
+                return ExitCode::from(2);
+            }
+        },
+        None => 1.5,
+    };
+    let q_min_mdl = match validate_min_mdl(q_min_mdl_val) {
+        Ok(f) => f.to_string(),
+        Err(e) => {
+            eprintln!("invalid min_mdl: {e}");
+            return ExitCode::from(2);
+        }
+    };
 
     let out = match Command::new(lake_query_bin)
+        .env_remove("SOVEREIGN_OHTTP_SK_HEX")
         .args([
             "--lake-dir",
             lake_dir,
@@ -128,7 +221,7 @@ fn main() -> ExitCode {
     let mut min_sources = String::from("2");
     let mut min_mdl = String::from("1.5");
     let mut lake_query_bin =
-        String::from("/Users/shaanp/Documents/GitHub/tessera/target/release/lake_query");
+        env::var("LAKE_QUERY_BIN").unwrap_or_else(|_| "lake_query".to_string());
     let mut init_gw = false;
     let mut enc_json = String::new();
     let mut gw_pk_hex = String::new();
@@ -248,8 +341,15 @@ fn main() -> ExitCode {
         };
         let gw_sk = StaticSecret::from(sk_bytes);
         let mut wire_req = Vec::new();
-        if let Err(e) = io::stdin().read_to_end(&mut wire_req) {
+        if let Err(e) = io::stdin()
+            .take((MAX_OHTTP_WIRE_BYTES + 1) as u64)
+            .read_to_end(&mut wire_req)
+        {
             eprintln!("failed reading wire request from stdin: {e}");
+            return ExitCode::from(2);
+        }
+        if wire_req.len() > MAX_OHTTP_WIRE_BYTES {
+            eprintln!("wire request exceeds maximum size of {MAX_OHTTP_WIRE_BYTES} bytes");
             return ExitCode::from(2);
         }
         #[allow(clippy::manual_is_multiple_of)]
@@ -278,6 +378,35 @@ fn main() -> ExitCode {
     }
 
     // Mode 1: In-process E2E demo.
+    let validated_state_key = match validate_state_key(&state_key) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("invalid --state-key: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let parsed_min_sources = match min_sources
+        .parse::<u64>()
+        .map_err(|e| format!("{e}"))
+        .and_then(validate_min_sources)
+    {
+        Ok(n) => n,
+        Err(e) => {
+            eprintln!("invalid --min-sources: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let parsed_min_mdl = match min_mdl
+        .parse::<f64>()
+        .map_err(|e| format!("{e}"))
+        .and_then(validate_min_mdl)
+    {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("invalid --min-mdl: {e}");
+            return ExitCode::from(2);
+        }
+    };
     let (gw_sk, gw_pk) = match generate_keypair() {
         Ok(pair) => pair,
         Err(e) => {
@@ -286,9 +415,9 @@ fn main() -> ExitCode {
         }
     };
     let query_json = serde_json::json!({
-        "state_key": state_key,
-        "min_sources": min_sources.parse::<u16>().unwrap_or(2),
-        "min_mdl": min_mdl.parse::<f64>().unwrap_or(1.5),
+        "state_key": validated_state_key,
+        "min_sources": parsed_min_sources,
+        "min_mdl": parsed_min_mdl,
     });
     let wire_req = match encapsulate_query_bytes(
         &serde_json::to_vec(&query_json).expect("serialize query"),
@@ -314,4 +443,76 @@ fn main() -> ExitCode {
         &decoded.body,
         wire_req.len(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_state_key_accepts_safe_keys() {
+        assert_eq!(
+            validate_state_key("frontier::ai_agents").unwrap(),
+            "frontier::ai_agents"
+        );
+        assert_eq!(validate_state_key("a").unwrap(), "a");
+        assert_eq!(
+            validate_state_key("ns.v1:key-name_42").unwrap(),
+            "ns.v1:key-name_42"
+        );
+        let max_len = "a".repeat(MAX_STATE_KEY_BYTES);
+        assert_eq!(validate_state_key(&max_len).unwrap(), max_len);
+    }
+
+    #[test]
+    fn validate_state_key_rejects_injection_and_invalid_bytes() {
+        assert!(validate_state_key("").is_err());
+        assert!(validate_state_key("--json").is_err());
+        assert!(validate_state_key("-x").is_err());
+        assert!(validate_state_key("foo bar").is_err());
+        assert!(validate_state_key("foo\nbar").is_err());
+        assert!(validate_state_key("foo\0bar").is_err());
+        assert!(validate_state_key("foo\x1b[31m").is_err());
+        assert!(validate_state_key("foo/bar").is_err());
+        assert!(validate_state_key("foo;id").is_err());
+        assert!(validate_state_key(&"a".repeat(MAX_STATE_KEY_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn validate_numeric_bounds() {
+        assert_eq!(validate_min_sources(1).unwrap(), 1);
+        assert_eq!(validate_min_sources(10_000).unwrap(), 10_000);
+        assert!(validate_min_sources(0).is_err());
+        assert!(validate_min_sources(10_001).is_err());
+        assert!(validate_min_sources(u64::MAX).is_err());
+
+        assert_eq!(validate_min_mdl(0.0).unwrap(), 0.0);
+        assert_eq!(validate_min_mdl(1.5).unwrap(), 1.5);
+        assert_eq!(validate_min_mdl(1e6).unwrap(), 1e6);
+        assert!(validate_min_mdl(-0.001).is_err());
+        assert!(validate_min_mdl(1e6 + 1.0).is_err());
+        assert!(validate_min_mdl(f64::NAN).is_err());
+        assert!(validate_min_mdl(f64::INFINITY).is_err());
+        assert!(validate_min_mdl(f64::NEG_INFINITY).is_err());
+    }
+
+    #[test]
+    fn ohttp_encapsulate_decapsulate_round_trip() {
+        let (gw_sk, gw_pk) = generate_keypair().expect("keygen");
+        let payload = serde_json::json!({
+            "state_key": "frontier::ai_agents",
+            "min_sources": 3,
+            "min_mdl": 2.25,
+        });
+        let payload_bytes = serde_json::to_vec(&payload).expect("serialize");
+        let wire = encapsulate_query_bytes(&payload_bytes, &gw_pk).expect("encapsulate");
+        assert!(!wire.is_empty());
+        assert_eq!(wire.len() % OHTTP_BUCKET_BYTES, 0);
+        assert!(wire.len() <= MAX_OHTTP_WIRE_BYTES);
+
+        let (_key_id, decoded) = decapsulate_bhttp_request(&gw_sk, &wire).expect("decapsulate");
+        let decoded_json: serde_json::Value =
+            serde_json::from_slice(&decoded.body).expect("parse decoded json");
+        assert_eq!(decoded_json, payload);
+    }
 }
