@@ -1,21 +1,19 @@
 //! Playbox × Tessera Live Encrypted OHTTP Predicate-Only Query Plane (`sovereign_ohttp_query`).
 //!
-//! Modes:
+//! Pure stdin/stdout/env filter (zero ambient filesystem authority) supporting 4 modes:
 //! 1. Default in-process E2E demo:
 //!    `sovereign_ohttp_query --lake-dir <dir> --key-file <path> [--state-key <k>] [--min-sources <n>] [--min-mdl <bits>] [--lake-query-bin <path>]`
-//! 2. Persistent gateway X25519 keypair initialization (0600 secret + 0644 public hex):
-//!    `sovereign_ohttp_query --init-gateway-key <keys_dir>`
+//! 2. Persistent gateway X25519 keypair generation (JSON `{sk_hex, pk_hex}` on stdout):
+//!    `sovereign_ohttp_query --init-gateway-key`
 //! 3. Client encapsulation of a predicate JSON query to raw 512-byte RFC 9458 bytes on stdout:
 //!    `sovereign_ohttp_query --encapsulate-json <json> --gw-pk-hex <hex>`
-//! 4. Gateway decapsulation of raw RFC 9458 wire bytes from stdin -> predicate-only attestation JSON:
-//!    `sovereign_ohttp_query --decapsulate-stdin --gw-sk-file <path> --lake-dir <dir> --key-file <path> [--lake-query-bin <path>]`
+//! 4. Gateway decapsulation of raw RFC 9458 wire bytes from stdin (key via `SOVEREIGN_OHTTP_SK_HEX` env) -> predicate JSON:
+//!    `sovereign_ohttp_query --decapsulate-stdin --lake-dir <dir> --key-file <path> [--lake-query-bin <path>]`
 
 #![deny(unsafe_code)]
 
 use std::env;
-use std::fs;
 use std::io::{self, Read, Write};
-use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use playbox_runner::ohttp::{
@@ -25,16 +23,6 @@ use playbox_runner::ohttp::{
 use x25519_dalek::StaticSecret;
 
 const OHTTP_BUCKET_BYTES: usize = 512;
-
-fn write_secret_hex_0600(path: &Path, hex_str: &str) -> io::Result<()> {
-    fs::write(path, format!("{hex_str}\n"))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
-}
 
 fn run_predicate_query(
     lake_query_bin: &str,
@@ -123,6 +111,7 @@ fn encapsulate_query_bytes(query_json_bytes: &[u8], gw_pk: &[u8; 32]) -> Result<
     };
     let wire_req = encapsulate_bhttp_request(&req, gw_pk, 1, OHTTP_BUCKET_BYTES)
         .map_err(|e| format!("OHTTP encapsulate failed: {e}"))?;
+    #[allow(clippy::manual_is_multiple_of)]
     if wire_req.is_empty() || wire_req.len() % OHTTP_BUCKET_BYTES != 0 {
         return Err(
             "OHTTP wire request must be exact multiple of constant bucket size".to_string(),
@@ -140,18 +129,17 @@ fn main() -> ExitCode {
     let mut min_mdl = String::from("1.5");
     let mut lake_query_bin =
         String::from("/Users/shaanp/Documents/GitHub/tessera/target/release/lake_query");
-    let mut init_gw_dir = String::new();
+    let mut init_gw = false;
     let mut enc_json = String::new();
     let mut gw_pk_hex = String::new();
     let mut dec_stdin = false;
-    let mut gw_sk_file = String::new();
 
     let mut i = 1;
     while i < args.len() {
         match args[i].as_str() {
-            "--init-gateway-key" if i + 1 < args.len() => {
-                init_gw_dir = args[i + 1].clone();
-                i += 2;
+            "--init-gateway-key" => {
+                init_gw = true;
+                i += 1;
             }
             "--encapsulate-json" if i + 1 < args.len() => {
                 enc_json = args[i + 1].clone();
@@ -164,10 +152,6 @@ fn main() -> ExitCode {
             "--decapsulate-stdin" => {
                 dec_stdin = true;
                 i += 1;
-            }
-            "--gw-sk-file" if i + 1 < args.len() => {
-                gw_sk_file = args[i + 1].clone();
-                i += 2;
             }
             "--lake-dir" if i + 1 < args.len() => {
                 lake_dir = args[i + 1].clone();
@@ -197,29 +181,8 @@ fn main() -> ExitCode {
         }
     }
 
-    // Mode 2: Initialize persistent gateway X25519 keypair (0600 sk, 0644 pk).
-    if !init_gw_dir.is_empty() {
-        let dir = Path::new(&init_gw_dir);
-        if let Err(e) = fs::create_dir_all(dir) {
-            eprintln!("mkdir failed: {e}");
-            return ExitCode::from(1);
-        }
-        let sk_path = dir.join("h4_ohttp_sk.hex");
-        let pk_path = dir.join("h4_ohttp_pk.hex");
-        if sk_path.is_file() && pk_path.is_file() {
-            let pk_existing = fs::read_to_string(&pk_path).unwrap_or_default();
-            println!(
-                "{}",
-                serde_json::json!({
-                    "initialized": false,
-                    "reused": true,
-                    "pubkey_hex": pk_existing.trim(),
-                    "sk_path": sk_path,
-                    "pk_path": pk_path,
-                })
-            );
-            return ExitCode::SUCCESS;
-        }
+    // Mode 2: Emit fresh X25519 gateway keypair JSON on stdout (caller persists with 0600 mode).
+    if init_gw {
         let (sk, pk) = match generate_keypair() {
             Ok(pair) => pair,
             Err(e) => {
@@ -227,24 +190,11 @@ fn main() -> ExitCode {
                 return ExitCode::from(1);
             }
         };
-        let sk_hex = encode_pubkey_hex(&sk.to_bytes());
-        let pk_hex = encode_pubkey_hex(&pk);
-        if let Err(e) = write_secret_hex_0600(&sk_path, &sk_hex) {
-            eprintln!("failed to write secret key: {e}");
-            return ExitCode::from(1);
-        }
-        if let Err(e) = fs::write(&pk_path, format!("{pk_hex}\n")) {
-            eprintln!("failed to write public key: {e}");
-            return ExitCode::from(1);
-        }
         println!(
             "{}",
             serde_json::json!({
-                "initialized": true,
-                "reused": false,
-                "pubkey_hex": pk_hex,
-                "sk_path": sk_path,
-                "pk_path": pk_path,
+                "sk_hex": encode_pubkey_hex(&sk.to_bytes()),
+                "pk_hex": encode_pubkey_hex(&pk),
             })
         );
         return ExitCode::SUCCESS;
@@ -275,21 +225,17 @@ fn main() -> ExitCode {
 
     if lake_dir.is_empty() || key_file.is_empty() {
         eprintln!(
-            "usage: sovereign_ohttp_query --lake-dir <dir> --key-file <path> [...] | --init-gateway-key <dir> | --encapsulate-json <json> --gw-pk-hex <hex> | --decapsulate-stdin --gw-sk-file <path> --lake-dir <dir> --key-file <path>"
+            "usage: sovereign_ohttp_query --lake-dir <dir> --key-file <path> [...] | --init-gateway-key | --encapsulate-json <json> --gw-pk-hex <hex> | --decapsulate-stdin --lake-dir <dir> --key-file <path>"
         );
         return ExitCode::from(1);
     }
 
-    // Mode 4: Gateway decapsulation from stdin -> predicate-only attestation JSON.
+    // Mode 4: Gateway decapsulation from stdin (secret key supplied via SOVEREIGN_OHTTP_SK_HEX env).
     if dec_stdin {
-        if gw_sk_file.is_empty() {
-            eprintln!("--gw-sk-file is required with --decapsulate-stdin");
-            return ExitCode::from(1);
-        }
-        let sk_hex = match fs::read_to_string(&gw_sk_file) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("failed to read gateway secret key: {e}");
+        let sk_hex = match env::var("SOVEREIGN_OHTTP_SK_HEX") {
+            Ok(s) if !s.trim().is_empty() => s,
+            _ => {
+                eprintln!("SOVEREIGN_OHTTP_SK_HEX env var is required with --decapsulate-stdin");
                 return ExitCode::from(1);
             }
         };
@@ -306,6 +252,7 @@ fn main() -> ExitCode {
             eprintln!("failed reading wire request from stdin: {e}");
             return ExitCode::from(2);
         }
+        #[allow(clippy::manual_is_multiple_of)]
         if wire_req.is_empty() || wire_req.len() % OHTTP_BUCKET_BYTES != 0 {
             eprintln!(
                 "wire request length {} is not a positive multiple of {} bytes",
