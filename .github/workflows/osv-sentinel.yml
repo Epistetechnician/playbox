@@ -24,10 +24,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Query live OSV/RUSTSEC database for Cargo.lock
+      - name: Query live OSV/RUSTSEC database for Cargo.lock and fuzz/Cargo.lock
         run: |
           # RUSTSEC-2026-0543 is chrono unmaintained notice (no upstream fix available)
           python3 .github/scripts/osv_revocation_feed.py --cargo-lock Cargo.lock --ignore-id RUSTSEC-2026-0543
+          python3 .github/scripts/osv_revocation_feed.py --cargo-lock fuzz/Cargo.lock --ignore-id RUSTSEC-2026-0543

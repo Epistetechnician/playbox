@@ -18,9 +18,8 @@ from pathlib import Path
 from typing import Any
 
 SENTINEL_DIR = Path(__file__).resolve().parent
-ROOT = SENTINEL_DIR.parent
-BIN = ROOT / "target" / "release" / "verge-ir"
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+MAX_OSV_RESPONSE_BYTES = 16 * 1024 * 1024
 
 sys.path.insert(0, str(SENTINEL_DIR))
 import supply_chain_sentinel as sentinel  # noqa: E402
@@ -48,7 +47,10 @@ def query_osv_batch(
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
-            data = json.loads(resp.read().decode())
+            raw = resp.read(MAX_OSV_RESPONSE_BYTES + 1)
+        if len(raw) > MAX_OSV_RESPONSE_BYTES:
+            raise ValueError(f"OSV response exceeded {MAX_OSV_RESPONSE_BYTES} byte limit")
+        data = json.loads(raw.decode())
         for p, res in zip(chunk, data.get("results", [])):
             advs = [v["id"] for v in (res.get("vulns") or []) if v["id"] not in ignored]
             if advs:
@@ -61,8 +63,9 @@ def query_osv_batch(
     return hits
 
 
-def sign_revocations(hits: list[dict[str, Any]], out_log: Path) -> int:
-    assert BIN.exists(), f"missing {BIN}"
+def sign_revocations(hits: list[dict[str, Any]], out_log: Path, verge_ir_bin: Path) -> int:
+    if not verge_ir_bin.exists():
+        raise FileNotFoundError(f"missing {verge_ir_bin}")
     entries: list[dict[str, Any]] = []
     for h in hits:
         target = h["checksum"] or f"{h['name']}@{h['version']}"
@@ -70,7 +73,7 @@ def sign_revocations(hits: list[dict[str, Any]], out_log: Path) -> int:
         with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
             tp = Path(tf.name)
         try:
-            subprocess.run([str(BIN), "revoke", target, reason, str(tp)], check=True, capture_output=True, text=True)
+            subprocess.run([str(verge_ir_bin), "revoke", target, reason, str(tp)], check=True, capture_output=True, text=True)
             entries.append(json.loads(tp.read_text()))
         finally:
             tp.unlink(missing_ok=True)
@@ -83,13 +86,16 @@ def run_scan(
     lock_path: Path,
     emit_log: Path | None,
     ignore_ids: set[str] | None = None,
+    verge_ir_bin: Path | None = None,
 ) -> dict[str, Any]:
     info = sentinel.parse_cargo_lock(lock_path)
     pkgs = [p for p in info["pkg_index"] if p.get("version") and p.get("checksum")]
     hits = query_osv_batch(pkgs, ignore_ids=ignore_ids)
     signed = 0
     if emit_log and hits:
-        signed = sign_revocations(hits, emit_log)
+        if verge_ir_bin is None:
+            raise ValueError("--verge-ir-bin is required when --emit-revocations is used")
+        signed = sign_revocations(hits, emit_log, verge_ir_bin)
     return {
         "schema": "verge.sentinel.osv_feed.v1",
         "lockfile": str(lock_path),
@@ -105,10 +111,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Live OSV/RUSTSEC -> HashPqai revocation feed")
     ap.add_argument("--cargo-lock", required=True)
     ap.add_argument("--emit-revocations")
+    ap.add_argument("--verge-ir-bin", help="Path to verge-ir binary (required with --emit-revocations)")
     ap.add_argument("--ignore-id", action="append", default=[], help="Ignore specific advisory IDs (e.g. unmaintained notices)")
     args = ap.parse_args()
+    if args.emit_revocations and not args.verge_ir_bin:
+        ap.error("--verge-ir-bin is required when --emit-revocations is used")
     out_log = Path(args.emit_revocations) if args.emit_revocations else None
-    report = run_scan(Path(args.cargo_lock), out_log, ignore_ids=set(args.ignore_id))
+    verge_ir_bin = Path(args.verge_ir_bin) if args.verge_ir_bin else None
+    report = run_scan(
+        Path(args.cargo_lock),
+        out_log,
+        ignore_ids=set(args.ignore_id),
+        verge_ir_bin=verge_ir_bin,
+    )
     print(json.dumps(report, indent=2))
     sys.exit(0 if report["vulnerable_packages"] == 0 else 1)
 
