@@ -20,6 +20,7 @@ pub mod guestnames;
 pub mod jail;
 pub mod maverick;
 pub mod netpolicy;
+pub mod ohttp;
 #[cfg(target_os = "linux")]
 pub mod seccomp;
 pub mod secrets;
