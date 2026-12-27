@@ -604,3 +604,311 @@ print("PY_RECEIPT_OK:", msg_r, "cost_usd=", rcpt["payload"]["llm_ledger"]["total
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+struct OhttpRawHttpReq {
+    method: String,
+    target: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+async fn read_ohttp_raw_http(
+    stream: &mut tokio::net::TcpStream,
+) -> anyhow::Result<OhttpRawHttpReq> {
+    let mut buf = Vec::with_capacity(4096);
+    let header_end = loop {
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        let mut chunk = [0u8; 2048];
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            anyhow::bail!("unexpected eof");
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    };
+    let head = std::str::from_utf8(&buf[..header_end])?;
+    let mut lines = head.split("\r\n");
+    let req_line = lines
+        .next()
+        .ok_or_else(|| anyhow::anyhow!("missing req line"))?;
+    let mut parts = req_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let target = parts.next().unwrap_or("").to_string();
+    let mut headers = Vec::new();
+    let mut content_len = 0usize;
+    for line in lines {
+        if let Some((k, v)) = line.split_once(':') {
+            let lower = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if lower == "content-length" {
+                content_len = val.parse().unwrap_or(0);
+            }
+            headers.push((lower, val));
+        }
+    }
+    let mut body = buf[header_end + 4..].to_vec();
+    while body.len() < content_len {
+        let mut chunk = vec![0u8; (content_len - body.len()).min(8192)];
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            anyhow::bail!("truncated body");
+        }
+        body.extend_from_slice(&chunk[..n]);
+    }
+    Ok(OhttpRawHttpReq {
+        method,
+        target,
+        headers,
+        body,
+    })
+}
+
+#[tokio::test]
+async fn live_loopback_ohttp_relay_and_gateway_e2e_constant_size_and_tamper_closed() {
+    use playbox_runner::membrane::MembraneEgressConfig;
+    use playbox_runner::ohttp::{
+        decapsulate_bhttp_request, encode_pubkey_hex, generate_keypair, BhttpRequest,
+        OHTTP_MEDIA_TYPE,
+    };
+    use std::net::Ipv4Addr;
+    use std::sync::{Arc, Mutex};
+    use tokio::net::TcpListener;
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let sec_dir =
+        std::env::temp_dir().join(format!("playbox-ohttp-e2e-{}-{nanos}", std::process::id(),));
+    std::fs::create_dir_all(&sec_dir).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&sec_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let tok_path = sec_dir.join("llm_tok");
+    std::fs::write(&tok_path, "pbx-ohttp-secret-777\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let secrets = SecretStore::new(sec_dir.clone());
+
+    let (gw_secret, gw_pubkey) = generate_keypair().unwrap();
+    let gw_pubkey_hex = encode_pubkey_hex(&gw_pubkey);
+
+    let gw_listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await {
+        Ok(l) => l,
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let _ = std::fs::remove_dir_all(&sec_dir);
+            return;
+        }
+        Err(e) => panic!("bind gateway: {e}"),
+    };
+    let gw_port = gw_listener.local_addr().unwrap().port();
+    type HeaderLog = Arc<Mutex<Vec<Vec<(String, String)>>>>;
+    let gw_decapsulated: Arc<Mutex<Vec<BhttpRequest>>> = Arc::new(Mutex::new(Vec::new()));
+    let gw_outer_headers: HeaderLog = Arc::new(Mutex::new(Vec::new()));
+    let gw_dec_bg = Arc::clone(&gw_decapsulated);
+    let gw_hdr_bg = Arc::clone(&gw_outer_headers);
+    let gw_secret_arc = Arc::new(gw_secret);
+    tokio::spawn(async move {
+        while let Ok((mut s, _)) = gw_listener.accept().await {
+            let dec_log = Arc::clone(&gw_dec_bg);
+            let hdr_log = Arc::clone(&gw_hdr_bg);
+            let sk = Arc::clone(&gw_secret_arc);
+            tokio::spawn(async move {
+                let Ok(raw) = read_ohttp_raw_http(&mut s).await else {
+                    return;
+                };
+                hdr_log.lock().unwrap().push(raw.headers.clone());
+                match decapsulate_bhttp_request(&sk, &raw.body) {
+                    Ok((_kid, bhttp)) => {
+                        let resp_json = format!(
+                            r#"{{"ok":true,"method":{:?},"path":{:?},"body_len":{}}}"#,
+                            bhttp.method,
+                            bhttp.path,
+                            bhttp.body.len()
+                        );
+                        dec_log.lock().unwrap().push(bhttp);
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_json}",
+                            resp_json.len()
+                        );
+                        let _ = s.write_all(resp.as_bytes()).await;
+                    }
+                    Err(_) => {
+                        let body = r#"{"error":"ohttp_decapsulate_failed"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        );
+                        let _ = s.write_all(resp.as_bytes()).await;
+                    }
+                }
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+
+    let relay_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let relay_port = relay_listener.local_addr().unwrap().port();
+    let relay_seen_headers: HeaderLog = Arc::new(Mutex::new(Vec::new()));
+    let relay_seen_bodies: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let r_hdr_bg = Arc::clone(&relay_seen_headers);
+    let r_body_bg = Arc::clone(&relay_seen_bodies);
+    tokio::spawn(async move {
+        let fwd_client = reqwest::Client::new();
+        while let Ok((mut s, _)) = relay_listener.accept().await {
+            let hdr_log = Arc::clone(&r_hdr_bg);
+            let body_log = Arc::clone(&r_body_bg);
+            let client = fwd_client.clone();
+            tokio::spawn(async move {
+                let Ok(raw) = read_ohttp_raw_http(&mut s).await else {
+                    return;
+                };
+                hdr_log.lock().unwrap().push(raw.headers.clone());
+                body_log.lock().unwrap().push(raw.body.clone());
+
+                let ct = raw
+                    .headers
+                    .iter()
+                    .find(|(k, _)| k == "content-type")
+                    .map(|(_, v)| v.as_str())
+                    .unwrap_or("");
+                if raw.method != "POST" || raw.target != "/ohttp" || ct != OHTTP_MEDIA_TYPE {
+                    let _ = s
+                        .write_all(
+                            b"HTTP/1.1 415 Unsupported Media Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                        )
+                        .await;
+                    let _ = s.shutdown().await;
+                    return;
+                }
+
+                let gw_resp = client
+                    .post(format!("http://127.0.0.1:{gw_port}/gateway"))
+                    .header("content-type", OHTTP_MEDIA_TYPE)
+                    .body(raw.body)
+                    .send()
+                    .await
+                    .unwrap();
+                let status = gw_resp.status().as_u16();
+                let resp_body = gw_resp.bytes().await.unwrap();
+                let head = format!(
+                    "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    resp_body.len()
+                );
+                let _ = s.write_all(head.as_bytes()).await;
+                let _ = s.write_all(&resp_body).await;
+                let _ = s.shutdown().await;
+            });
+        }
+    });
+
+    let preset = EgressUpstream::aiproxy_preset("llm", "http://127.0.0.1:9", "llm_tok");
+    let cfg = EgressConfig {
+        upstreams: vec![preset],
+        log_file: None,
+        max_log_bytes: None,
+        membrane: Some(MembraneEgressConfig {
+            budget_millibits_per_epoch: 16_000,
+            cost_per_request_millibits: 1_000,
+            pad_to_bucket_bytes: 4096,
+            max_jitter_ms: 0,
+            ohttp_relay: Some(format!("http://127.0.0.1:{relay_port}/ohttp")),
+            ohttp_gateway_pubkey_hex: Some(gw_pubkey_hex),
+        }),
+    };
+
+    let proxy = Proxy::start(&cfg, &secrets, &["llm".to_string()])
+        .await
+        .unwrap();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+
+    let prompts = vec![
+        r#"{"prompt":"hi"}"#.to_string(),
+        format!(r#"{{"prompt":"{}"}}"#, "A".repeat(420)),
+        format!(r#"{{"prompt":"{}"}}"#, "B".repeat(1900)),
+    ];
+    for prompt in &prompts {
+        let r = client
+            .post(format!("{}/v1/messages", proxy.base_url("llm")))
+            .header("content-type", "application/json")
+            .header("anthropic-version", "2023-06-01")
+            .body(prompt.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status().as_u16(), 200);
+    }
+
+    let r_hdrs = relay_seen_headers.lock().unwrap().clone();
+    let r_bodies = relay_seen_bodies.lock().unwrap().clone();
+    assert_eq!(r_hdrs.len(), 3);
+    assert_eq!(r_bodies.len(), 3);
+    for (i, (hdrs, blob)) in r_hdrs.iter().zip(r_bodies.iter()).enumerate() {
+        assert_eq!(
+            blob.len(),
+            4096,
+            "request {i} OHTTP wire blob must be constant 4096-byte bucket"
+        );
+        assert!(hdrs
+            .iter()
+            .any(|(k, v)| k == "content-type" && v == OHTTP_MEDIA_TYPE));
+        assert!(!hdrs.iter().any(|(k, _)| k == "authorization"));
+        assert!(!hdrs.iter().any(|(k, _)| k == "x-api-key"));
+        assert!(!hdrs.iter().any(|(k, _)| k == "x-playbox-membrane-ctx"));
+        let as_lossy = String::from_utf8_lossy(blob);
+        assert!(!as_lossy.contains("pbx-ohttp-secret-777"));
+        assert!(!as_lossy.contains("AAAAAAAAAAAA"));
+        assert!(!as_lossy.contains("BBBBBBBBBBBB"));
+        assert!(!as_lossy.contains("/v1/messages"));
+    }
+
+    let decs = gw_decapsulated.lock().unwrap().clone();
+    let gw_hdrs = gw_outer_headers.lock().unwrap().clone();
+    assert_eq!(decs.len(), 3);
+    for (dec, expected_body) in decs.iter().zip(prompts.iter()) {
+        assert_eq!(dec.method, "POST");
+        assert_eq!(dec.path, "/v1/messages");
+        assert_eq!(dec.body, expected_body.as_bytes());
+        assert!(dec
+            .headers
+            .iter()
+            .any(|(k, v)| k == "authorization" && v == "Bearer pbx-ohttp-secret-777"));
+        assert!(dec
+            .headers
+            .iter()
+            .any(|(k, v)| k == "anthropic-version" && v == "2023-06-01"));
+    }
+    for outer in &gw_hdrs {
+        assert!(!outer.iter().any(|(k, _)| k == "authorization"));
+        assert!(!outer.iter().any(|(k, _)| k == "x-forwarded-for"));
+        assert!(!outer.iter().any(|(k, _)| k == "x-real-ip"));
+    }
+
+    for tamper_pos in [0usize, 10, 100, 4095] {
+        let mut tampered = r_bodies[0].clone();
+        tampered[tamper_pos] ^= 0x80;
+        let resp = client
+            .post(format!("http://127.0.0.1:{relay_port}/ohttp"))
+            .header("content-type", OHTTP_MEDIA_TYPE)
+            .body(tampered)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            resp.status().as_u16(),
+            400,
+            "tampered byte at {tamper_pos} must fail closed at gateway"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&sec_dir);
+}

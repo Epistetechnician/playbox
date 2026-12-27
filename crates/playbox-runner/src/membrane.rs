@@ -18,7 +18,7 @@ pub struct MembraneEgressConfig {
     /// Optional RFC 9458 OHTTP relay URL / identifier advertised to upstream gateway.
     #[serde(default)]
     pub ohttp_relay: Option<String>,
-    /// When set alongside `ohttp_relay`, outbound requests are serialized as padded RFC 9292 BHTTP
+    /// When set alongside `ohttp_relay`, outbound calls are serialized as padded RFC 9292 BHTTP
     #[serde(default)]
     pub ohttp_gateway_pubkey_hex: Option<String>,
 }
