@@ -248,5 +248,89 @@ class WitnessTests(unittest.TestCase):
                 os.environ["PLAYBOX_WITNESS_EXTERNAL"] = saved
 
 
+    def test_witness_ack_detects_truncation_deletion_and_rewrite(self):
+        import importlib.util
+        import shutil
+        import tempfile
+        from pathlib import Path
+        root = os.path.join(os.path.dirname(__file__), "..")
+        spec = importlib.util.spec_from_file_location("pbwitness_ack", os.path.join(root, "__init__.py"),
+                                                      submodule_search_locations=[root])
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["pbwitness_ack"] = mod
+        spec.loader.exec_module(mod)
+
+        tmp = tempfile.mkdtemp(prefix="pbwitness-ack-")
+        try:
+            home = Path(tmp)
+            log = home / "history" / "hermes-session.log"
+            log.parent.mkdir(parents=True)
+            b1, h1 = mod._tail_digest(log)
+            log.write_text('{"seq":1,"h":"a"}\n', encoding="utf-8")
+            self.assertTrue(mod._check_and_advance_ack(home, log, before_size=b1, before_hash=h1))
+
+            b2, h2 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":2,"h":"b"}\n')
+            self.assertTrue(mod._check_and_advance_ack(home, log, before_size=b2, before_hash=h2))
+
+            log.write_text('{"seq":1,"h":"a"}\n{"seq":2,"h":"X"}\n', encoding="utf-8")
+            b3, h3 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":3,"h":"c"}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b3, before_hash=h3))
+
+            log.write_text('{"seq":1,"h":"a"}\n', encoding="utf-8")
+            b4, h4 = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":2,"h":"z"}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b4, before_hash=h4))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_strict_mode_freezes_writes_when_record_broken(self):
+        health = {"ok": True}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        w.after_tool("r1", "mcp__playbox__playbox_status", {}, "{}", "ok")
+        health["ok"] = False
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ["PLAYBOX_WITNESS_STRICT"] = "1"
+            for t in ("terminal", "write_file", "mcp__playbox__playbox_push"):
+                self.assertEqual(w.before_tool("r1", t, {})["action"], "block", t)
+            self.assertIsNone(w.before_tool("r1", "read_file", {}))
+            self.assertIsNone(w.before_tool("r1", "mcp__playbox__playbox_status", {}))
+        finally:
+            if saved is None:
+                os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            else:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
+    def test_non_strict_mode_does_not_freeze_on_record_broken(self):
+        health = {"ok": False}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        w.after_tool("r2", "mcp__playbox__playbox_status", {}, "{}", "ok")
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            self.assertIsNone(w.before_tool("r2", "terminal", {}))
+        finally:
+            if saved is not None:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
+    def test_record_broken_does_not_affect_non_room_sessions(self):
+        health = {"ok": False}
+        w = Witness(self.log.append, record_health=lambda: health["ok"])
+        saved = os.environ.get("PLAYBOX_WITNESS_STRICT")
+        try:
+            os.environ["PLAYBOX_WITNESS_STRICT"] = "1"
+            self.assertIsNone(w.before_tool("solo", "terminal", {}))
+        finally:
+            if saved is None:
+                os.environ.pop("PLAYBOX_WITNESS_STRICT", None)
+            else:
+                os.environ["PLAYBOX_WITNESS_STRICT"] = saved
+
+
 if __name__ == "__main__":
     unittest.main()

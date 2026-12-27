@@ -1,0 +1,112 @@
+{
+  "schema": "playbox.hermes_real_repo_3arm_eval.v1",
+  "model": "claude-sonnet-5",
+  "provider": "anthropic_via_hermes_cli",
+  "repo_files": [
+    "l4_echelon_hub.py",
+    "room_gate.py",
+    "kv_gateway.py"
+  ],
+  "full_bundle_chars": 86037,
+  "n_eval": 12,
+  "arms": {
+    "frontier_full_repo_bundle": {
+      "transport": "raw_text",
+      "accuracy": 1.0,
+      "avg_input_tokens": 39827.1,
+      "avg_wall_sec": 3.282,
+      "total_usd": 1.161303,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 12,
+        "solves": 12,
+        "total_cost_usd": 1.161303,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 10.3332,
+        "f1_per_usd": 0.8611,
+        "contains_per_usd": 0.8611,
+        "transport_counts": {
+          "raw_text": 12
+        }
+      },
+      "cost_reduction_vs_full_x": 1.0,
+      "solves_per_usd_gain_x": 1.0
+    },
+    "frontier_hikvp_code_graph": {
+      "transport": "hikvp_text_brief",
+      "accuracy": 1.0,
+      "avg_input_tokens": 3813.2,
+      "avg_wall_sec": 2.933,
+      "total_usd": 0.063747,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 12,
+        "solves": 12,
+        "total_cost_usd": 0.063747,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 188.2453,
+        "f1_per_usd": 15.6871,
+        "contains_per_usd": 15.6871,
+        "transport_counts": {
+          "hikvp_text_brief": 12
+        }
+      },
+      "cost_reduction_vs_full_x": 18.22,
+      "solves_per_usd_gain_x": 18.22
+    },
+    "frontier_atlas_code_shard": {
+      "transport": "text_brief_sidecar",
+      "accuracy": 1.0,
+      "avg_input_tokens": 3019.6,
+      "avg_wall_sec": 3.168,
+      "total_usd": 0.039879,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 12,
+        "solves": 12,
+        "total_cost_usd": 0.039879,
+        "mean_f1": 1.0,
+        "mean_contains": 1.0,
+        "solves_per_usd": 300.9095,
+        "f1_per_usd": 25.0758,
+        "contains_per_usd": 25.0758,
+        "transport_counts": {
+          "text_brief_sidecar": 12
+        }
+      },
+      "cost_reduction_vs_full_x": 29.12,
+      "solves_per_usd_gain_x": 29.12
+    }
+  },
+  "sample_outputs": [
+    {
+      "q": "In l4_echelon_hub.py, what is the default value of q_steps in _pure_gemm_polar_thin?",
+      "gold": "6",
+      "frontier_full_repo_bundle": "6",
+      "frontier_hikvp_code_graph": "6",
+      "frontier_atlas_code_shard": "6"
+    },
+    {
+      "q": "In l4_echelon_hub.py, what is the 4-byte ASCII magic header stored in MAGIC_PKV1?",
+      "gold": "PKV1",
+      "frontier_full_repo_bundle": "\"PKV1\"",
+      "frontier_hikvp_code_graph": "\"PKV1\"",
+      "frontier_atlas_code_shard": "PKV1"
+    },
+    {
+      "q": "In l4_echelon_hub.py, what is the default value of max_token_norm in ContinualTransceiverSidecar.__init__?",
+      "gold": "100.0",
+      "frontier_full_repo_bundle": "100.0",
+      "frontier_hikvp_code_graph": "100.0",
+      "frontier_atlas_code_shard": "100.0"
+    },
+    {
+      "q": "In l4_echelon_hub.py, what is the default value of lam_rel in _solve_ridge?",
+      "gold": "1e-2",
+      "frontier_full_repo_bundle": "1e-2",
+      "frontier_hikvp_code_graph": "1e-2",
+      "frontier_atlas_code_shard": "1e-2"
+    }
+  ],
+  "total_wall_sec": 32.98,
+  "receipt_sha256": "2b38e28d429dd401fa875618abd95fe188eda12c1db44631f205609fb99c78d2"
+}

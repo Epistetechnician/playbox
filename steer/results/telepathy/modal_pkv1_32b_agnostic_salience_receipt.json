@@ -1,0 +1,95 @@
+{
+  "schema": "playbox.modal_pkv1_32b_agnostic_salience.v1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "peak_vram_gib": 68.47,
+  "sender_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "receiver_model": "Qwen/Qwen2.5-32B-Instruct",
+  "keep_frac": 0.3,
+  "avg_agnostic_salient_tokens": 293.1,
+  "zero_leakage_32b_qa": {
+    "n_eval": 30,
+    "avg_ctx_tokens": 983,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.0,
+        "contains": 0.0,
+        "token_f1": 0.0
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.1333,
+        "contains": 1.0,
+        "token_f1": 0.3243
+      },
+      "pkv1_15b_qa_distilled": {
+        "exact_match": 0.2667,
+        "contains": 0.2667,
+        "token_f1": 0.2667
+      },
+      "pkv1_15b_agnostic_salience": {
+        "exact_match": 0.1,
+        "contains": 0.1,
+        "token_f1": 0.1
+      },
+      "pkv1_15b_query_known_anchor": {
+        "exact_match": 1.0,
+        "contains": 1.0,
+        "token_f1": 1.0
+      }
+    },
+    "sample_outputs": [
+      {
+        "q": "What is the sla_code for service ObsidianIndex-43?",
+        "gold": "SLA-J779",
+        "pkv1": "SLA-Y151",
+        "agnostic_salience": "SLA-H6997",
+        "query_known_anchor": "SLA-J779"
+      },
+      {
+        "q": "What port does service SableGate-32 run on?",
+        "gold": "6317",
+        "pkv1": "4040",
+        "agnostic_salience": "4040",
+        "query_known_anchor": "6317"
+      },
+      {
+        "q": "Who is the owner of service QuasarRouter-66?",
+        "gold": "eng-bravo-64",
+        "pkv1": "eng-bravo-64",
+        "agnostic_salience": "eng-bravo-64",
+        "query_known_anchor": "eng-bravo-64"
+      },
+      {
+        "q": "What is the sla_code for service BorealLedger-20?",
+        "gold": "SLA-J860",
+        "pkv1": "SLA-J880",
+        "agnostic_salience": "SLA-J860",
+        "query_known_anchor": "SLA-J860"
+      },
+      {
+        "q": "What port does service KestrelForge-59 run on?",
+        "gold": "6486",
+        "pkv1": "6486",
+        "agnostic_salience": "5948",
+        "query_known_anchor": "6486"
+      }
+    ]
+  },
+  "swarm_broadcast_20_workers_2048tok": {
+    "full_text_reprefill": {
+      "wall_sec": 5.4859,
+      "speedup_vs_text_x": 1.0,
+      "est_usd_per_1k_h100": 6.0193,
+      "f1_per_usd": 0.0539,
+      "contains_per_usd": 0.1661
+    },
+    "pkv1_15b_agnostic_salience": {
+      "wall_sec": 2.8702,
+      "speedup_vs_text_x": 1.91,
+      "est_usd_per_1k_h100": 3.1492,
+      "f1_per_usd": 0.0318,
+      "contains_per_usd": 0.0318
+    }
+  },
+  "total_wall_sec": 402.36,
+  "receipt_sha256": "746d1423fd471385c81ca8a2306d458ee3b2103706fc2e9bc88f8897eb5d67d0"
+}

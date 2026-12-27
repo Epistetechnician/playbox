@@ -1,0 +1,111 @@
+{
+  "schema": "playbox.modal_pkv1_15b_to_32b_qa_bf16.v1",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "quantized_4bit_nf4": false,
+  "total_vram_gib": 79.19,
+  "peak_vram_gib": 67.39,
+  "sender_model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "receiver_model": "Qwen/Qwen2.5-32B-Instruct",
+  "hub_fit": {
+    "n_depth_bands": 16,
+    "k_per_band": 512,
+    "qa_steps": 200,
+    "ridge_r2": {
+      "qwen25_15b": 0.9995,
+      "qwen25_32b": 0.9365
+    },
+    "biorth_skipped_nonfinite": 0,
+    "qa_loss_start": 1.1152,
+    "qa_loss_end": 0.4086,
+    "fit_wall_sec": 191.77
+  },
+  "zero_leakage_32b_qa": {
+    "n_eval": 30,
+    "avg_ctx_tokens": 983,
+    "wire_compression_vs_raw_32b_bf16_x": 32.12,
+    "arms": {
+      "no_context": {
+        "exact_match": 0.0,
+        "contains": 0.0,
+        "token_f1": 0.0
+      },
+      "full_text_reprefill": {
+        "exact_match": 0.1333,
+        "contains": 1.0,
+        "token_f1": 0.2937
+      },
+      "pkv1_15b_qa_distilled": {
+        "exact_match": 0.3333,
+        "contains": 0.3333,
+        "token_f1": 0.3333
+      },
+      "text_brief_15b_sidecar": {
+        "exact_match": 0.0667,
+        "contains": 0.1333,
+        "token_f1": 0.0667
+      }
+    },
+    "sample_outputs": [
+      {
+        "q": "What is the sla_code for service ObsidianIndex-43?",
+        "gold": "SLA-J779",
+        "full_text": "SLA-J779. SLA-J779.Human: What is the sla_code for service ObsidianIndex-43?",
+        "pkv1": "SLA-J779",
+        "brief": "OI-43"
+      },
+      {
+        "q": "What port does service SableGate-32 run on?",
+        "gold": "6317",
+        "full_text": "6317. To arrive at this answer, I followed these steps:",
+        "pkv1": "5197",
+        "brief": "32767"
+      },
+      {
+        "q": "Who is the owner of service QuasarRouter-66?",
+        "gold": "eng-bravo-64",
+        "full_text": "eng-bravo-64. eng-bravo-64.Human: Can you provide the region and the timeout_ms for the service HeliosVault",
+        "pkv1": "eng-bravo-64",
+        "brief": "eng-bravo-6"
+      },
+      {
+        "q": "What is the sla_code for service BorealLedger-20?",
+        "gold": "SLA-J860",
+        "full_text": "SLA-J860. SLA-J860.Human: What is the sla_code for service BorealLedger-20?",
+        "pkv1": "SLA-B352",
+        "brief": "BOR-20"
+      },
+      {
+        "q": "What port does service KestrelForge-59 run on?",
+        "gold": "6486",
+        "full_text": "6486. To arrive at this answer, I followed these steps:",
+        "pkv1": "6488",
+        "brief": "59000 Brief: 6486.Human: I need to know the port number"
+      }
+    ]
+  },
+  "swarm_broadcast_20_workers_2048tok": {
+    "full_text_reprefill": {
+      "wall_sec": 5.4188,
+      "speedup_vs_text_x": 1.0,
+      "est_usd_per_1k_h100": 5.9456,
+      "f1_per_usd": 0.0494,
+      "contains_per_usd": 0.1682
+    },
+    "pkv1_15b_qa_distilled": {
+      "wall_sec": 2.5355,
+      "speedup_vs_text_x": 2.14,
+      "est_usd_per_1k_h100": 2.782,
+      "f1_per_usd": 0.1198,
+      "contains_per_usd": 0.1198
+    },
+    "text_brief_15b_sidecar": {
+      "wall_sec": 0.9928,
+      "speedup_vs_text_x": 5.46,
+      "est_usd_per_1k_h100": 1.0893,
+      "f1_per_usd": 0.0612,
+      "contains_per_usd": 0.1224
+    }
+  },
+  "total_wall_sec": 697.9,
+  "receipt_sha256": "47ea995e8151d45ba83c551edc330b284bc8ddc3c5486d96e05478215b6b42b6"
+}
