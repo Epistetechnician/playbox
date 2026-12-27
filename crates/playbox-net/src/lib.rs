@@ -31,6 +31,7 @@ pub mod steer;
 mod sync;
 pub mod templates;
 pub mod transport;
+pub mod unlinkable_join;
 pub mod vet;
 pub mod wire;
 pub mod ws;

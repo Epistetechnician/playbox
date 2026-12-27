@@ -123,6 +123,7 @@ async fn arc_rsi_two_node_blackbox_conformance() {
         }],
         log_file: None,
         max_log_bytes: None,
+        membrane: None,
     };
 
     let root_key = SigningKey::from_bytes(&[7u8; 32]);

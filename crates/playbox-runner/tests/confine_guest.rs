@@ -287,6 +287,7 @@ async fn a_confined_guest_with_egress_reaches_proxy_only_without_leaking_token()
         }],
         log_file: Some(log_path.clone()),
         max_log_bytes: None,
+        membrane: None,
     };
     let mut confine = Confinement::new(Level::None);
     confine.seccomp = true;

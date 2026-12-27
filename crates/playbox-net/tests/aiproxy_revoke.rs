@@ -252,6 +252,7 @@ async fn drill4_revoke_member_kills_box7_and_aiproxy_token_and_t3_manifest_pins_
         )],
         log_file: None,
         max_log_bytes: None,
+        membrane: None,
     };
     let box7 = Proxy::start_with_host_and_headers(
         &cfg,
