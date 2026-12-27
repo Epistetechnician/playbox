@@ -373,6 +373,7 @@ async fn drill1_box7_to_hardened_aiproxy_failover_budget_cutoff_and_pq_receipt()
         ],
         log_file: Some(tmp.join("box7-egress.jsonl")),
         max_log_bytes: None,
+        membrane: None,
     };
     let mut corr = BTreeMap::new();
     corr.insert("X-Playbox-Room-Id".into(), "drill1-room".into());

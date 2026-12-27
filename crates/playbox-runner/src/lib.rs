@@ -19,6 +19,7 @@ pub mod guestnames;
 #[cfg(target_os = "linux")]
 pub mod jail;
 pub mod maverick;
+pub mod membrane;
 pub mod netpolicy;
 pub mod ohttp;
 #[cfg(target_os = "linux")]
