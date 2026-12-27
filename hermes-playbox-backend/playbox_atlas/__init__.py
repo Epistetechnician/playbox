@@ -36,6 +36,14 @@ from .prism_kv import (
     snr_fuse_pages,
     unrotate_rope,
 )
+from .prism_packed import (
+    PackedPrismD4KV,
+    PackedSubpageSignIndex,
+    pack_outliersplit_d4,
+    pack_subpage_sign,
+    score_packed_subpage_sign,
+    unpack_outliersplit_d4,
+)
 from .rns_covariance import AtlasKVRidgeResult, atlaskv_rns_ridge_solve, benchmark_long_context_recall
 
 __all__ = [
@@ -43,6 +51,8 @@ __all__ = [
     "AiproxyReranker",
     "AtlasKVRidgeResult",
     "HiKVPIndex",
+    "PackedPrismD4KV",
+    "PackedSubpageSignIndex",
     "QueryHit",
     "Triple",
     "append_verified_lesson",
@@ -57,11 +67,14 @@ __all__ = [
     "load_room_memory_triples",
     "mlx_available",
     "nearest_d4",
+    "pack_outliersplit_d4",
+    "pack_subpage_sign",
     "quant_dequant_outliersplit_d4",
     "query_atlas",
     "register",
     "robust_z_and_snr",
     "score_2tier_preK",
+    "score_packed_subpage_sign",
     "score_ph_1bit_32b",
     "score_ph_cos_int8_256b",
     "score_ph_quest_512b",
@@ -72,5 +85,6 @@ __all__ = [
     "score_unrotate_cos_metal",
     "select_pages_2tier",
     "snr_fuse_pages",
+    "unpack_outliersplit_d4",
     "unrotate_rope",
 ]
