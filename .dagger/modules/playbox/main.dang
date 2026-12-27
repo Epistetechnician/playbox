@@ -32,6 +32,10 @@ type Playbox {
       .withMountedCache("/usr/local/cargo/git", cacheVolume("playbox-cargo-git"), sharing: LOCKED)
       .withDirectory("/src", src)
       .withMountedCache("/src/target", cacheVolume("playbox-cargo-target"), sharing: LOCKED)
+      .withEnvVariable("CARGO_INCREMENTAL", "0")
+      .withEnvVariable("CARGO_PROFILE_DEV_DEBUG", "0")
+      .withEnvVariable("CARGO_PROFILE_TEST_DEBUG", "0")
+      .withExec(["rm", "-rf", "/src/target/debug/incremental"])
       .withWorkdir("/src")
   }
 
