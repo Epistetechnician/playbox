@@ -20,16 +20,72 @@ def _child_env(home):
     return env
 
 
-def _record(entry):
-    home = os.environ.get("PLAYBOX_HOME") or str(Path.home() / ".playbox")
-    log = os.environ.get("PLAYBOX_LOG") or str(Path(home) / "history" / "hermes-session.log")
-    Path(log).parent.mkdir(parents=True, exist_ok=True)
+_RECORD_OK = {"ok": True}
+
+
+def _tail_digest(path: Path) -> tuple[int, str]:
+    """Return (file_size, sha256_of_last_nonempty_line) without reading unbounded memory."""
+    if not path.exists():
+        return 0, ""
+    size = path.stat().st_size
+    if size == 0:
+        return 0, ""
+    with path.open("rb") as fh:
+        fh.seek(max(0, size - 16384))
+        lines = [ln for ln in fh.read().splitlines() if ln.strip()]
+    tail = lines[-1] if lines else b""
+    return size, hashlib.sha256(tail).hexdigest()
+
+
+def _check_and_advance_ack(home: Path, log_path: Path, *, before_size: int, before_hash: str) -> bool:
+    """Anti-RID tamper check: verify the session log never shrank and its prior head hash held."""
+    ack_dir = home / "witness"
+    ack_path = ack_dir / "ack.json"
     try:
-        subprocess.run(["playbox", "record", "--home", home, "--kind", "hermes_tool_call", "--log", log],
-                       input=json.dumps(entry), text=True, capture_output=True, timeout=5, check=False,
-                       env=_child_env(home))
+        if ack_path.exists():
+            prev = json.loads(ack_path.read_text(encoding="utf-8"))
+            prev_size = int(prev.get("log_bytes", 0))
+            prev_hash = str(prev.get("head_sha256", ""))
+            if before_size < prev_size:
+                return False
+            if prev_size > 0 and before_size == prev_size and before_hash != prev_hash:
+                return False
+        after_size, after_hash = _tail_digest(log_path)
+        if after_size <= before_size and after_hash == before_hash:
+            return False
+        ack_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = ack_path.with_suffix(".tmp")
+        tmp.write_text(
+            json.dumps({"log_bytes": after_size, "head_sha256": after_hash, "ts": int(time.time() * 1000)}),
+            encoding="utf-8",
+        )
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, ack_path)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _record(entry):
+    """Append one tool call to the hash-chained session log. Returns False on failure or
+    log truncation/rewrite; once broken the flag stays down so strict mode keeps write
+    tools frozen (anti-RID)."""
+    home = Path(os.environ.get("PLAYBOX_HOME") or Path.home() / ".playbox")
+    log = Path(os.environ.get("PLAYBOX_LOG") or home / "history" / "hermes-session.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        before_size, before_hash = _tail_digest(log)
+        proc = subprocess.run(["playbox", "record", "--home", str(home), "--kind", "hermes_tool_call", "--log", str(log)],
+                              input=json.dumps(entry), text=True, capture_output=True, timeout=5, check=False,
+                              env=_child_env(str(home)))
+        ok = proc.returncode == 0 and _check_and_advance_ack(
+            home, log, before_size=before_size, before_hash=before_hash
+        )
     except (OSError, subprocess.SubprocessError):
-        pass  # recording must never break the agent; `playbox verify` shows any gap
+        ok = False
+    if not ok:
+        _RECORD_OK["ok"] = False
+    return ok
 
 
 def _event(e):
@@ -68,7 +124,7 @@ def _take_decision(session_id):
 
 
 def register(ctx):
-    w = Witness(_record, _event, _take_decision)
+    w = Witness(_record, _event, _take_decision, record_health=lambda: _RECORD_OK["ok"])
     aliases = {}          # session_id -> conversation_id so hooks omitting conversation_id share state
 
     def key(kw):
@@ -108,7 +164,7 @@ def register(ctx):
             return w.before_tool(k, kw.get("tool_name"), kw.get("args"))
         except Exception:
             # Fail closed while a room's text is in context; hooks are otherwise fail-open.
-            if w.tainted.get(k) or k in w.denied:
+            if w.tainted.get(k) or k in w.denied or k in w.in_room:
                 return {"action": "block", "message": "Playbox witness could not check this call; ask the user."}
             return None
 

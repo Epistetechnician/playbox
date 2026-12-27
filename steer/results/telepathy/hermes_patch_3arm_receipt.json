@@ -1,0 +1,117 @@
+{
+  "schema": "playbox.hermes_patch_3arm_eval.v1",
+  "model": "claude-sonnet-5",
+  "provider": "anthropic_via_hermes_cli",
+  "repo_files": [
+    "l4_echelon_hub.py",
+    "room_gate.py",
+    "kv_gateway.py"
+  ],
+  "n_tasks": 8,
+  "arms": {
+    "frontier_full_repo_bundle": {
+      "transport": "raw_text",
+      "tasks_passed": 7,
+      "tasks_total": 8,
+      "pass_rate": 0.875,
+      "per_task_pass": {
+        "kv_transport_closed_unknown": true,
+        "kv_transport_open_weights": true,
+        "kv_solves_per_usd_formula": true,
+        "kv_record_outcome_cost_clamp": true,
+        "room_gate_max_bytes": false,
+        "room_gate_size_comparison": true,
+        "pkv1_magic_header": true,
+        "sidecar_default_max_norm": true
+      },
+      "avg_input_tokens": 39899.4,
+      "avg_wall_sec": 3.801,
+      "total_usd": 0.246745,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 8,
+        "solves": 7,
+        "total_cost_usd": 0.246745,
+        "mean_f1": 0.875,
+        "mean_contains": 0.875,
+        "solves_per_usd": 28.3694,
+        "f1_per_usd": 3.5462,
+        "contains_per_usd": 3.5462,
+        "transport_counts": {
+          "raw_text": 8
+        }
+      },
+      "cost_reduction_vs_full_x": 1.0,
+      "solves_per_usd_gain_x": 1.0
+    },
+    "frontier_hikvp_code_graph": {
+      "transport": "hikvp_text_brief",
+      "tasks_passed": 7,
+      "tasks_total": 8,
+      "pass_rate": 0.875,
+      "per_task_pass": {
+        "kv_transport_closed_unknown": true,
+        "kv_transport_open_weights": true,
+        "kv_solves_per_usd_formula": true,
+        "kv_record_outcome_cost_clamp": true,
+        "room_gate_max_bytes": false,
+        "room_gate_size_comparison": true,
+        "pkv1_magic_header": true,
+        "sidecar_default_max_norm": true
+      },
+      "avg_input_tokens": 3784.8,
+      "avg_wall_sec": 3.256,
+      "total_usd": 0.046969,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 8,
+        "solves": 7,
+        "total_cost_usd": 0.046969,
+        "mean_f1": 0.875,
+        "mean_contains": 0.875,
+        "solves_per_usd": 149.0332,
+        "f1_per_usd": 18.6292,
+        "contains_per_usd": 18.6292,
+        "transport_counts": {
+          "hikvp_text_brief": 8
+        }
+      },
+      "cost_reduction_vs_full_x": 5.25,
+      "solves_per_usd_gain_x": 5.25
+    },
+    "frontier_atlas_code_shard": {
+      "transport": "text_brief_sidecar",
+      "tasks_passed": 7,
+      "tasks_total": 8,
+      "pass_rate": 0.875,
+      "per_task_pass": {
+        "kv_transport_closed_unknown": true,
+        "kv_transport_open_weights": true,
+        "kv_solves_per_usd_formula": true,
+        "kv_record_outcome_cost_clamp": true,
+        "room_gate_max_bytes": false,
+        "room_gate_size_comparison": true,
+        "pkv1_magic_header": true,
+        "sidecar_default_max_norm": true
+      },
+      "avg_input_tokens": 3325.4,
+      "avg_wall_sec": 3.217,
+      "total_usd": 0.038322,
+      "gateway_intelligence_per_usd": {
+        "outcomes_recorded": 8,
+        "solves": 7,
+        "total_cost_usd": 0.038322,
+        "mean_f1": 0.875,
+        "mean_contains": 0.875,
+        "solves_per_usd": 182.6632,
+        "f1_per_usd": 22.8329,
+        "contains_per_usd": 22.8329,
+        "transport_counts": {
+          "text_brief_sidecar": 8
+        }
+      },
+      "cost_reduction_vs_full_x": 6.44,
+      "solves_per_usd_gain_x": 6.44
+    }
+  },
+  "total_wall_sec": 22.74,
+  "receipt_sha256": "b555a08762c51e346b02b2b6e9aced66d0b203854a1a91a6dac07b53cf07e31d"
+}

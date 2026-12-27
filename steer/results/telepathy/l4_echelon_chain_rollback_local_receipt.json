@@ -1,0 +1,81 @@
+{
+  "adversarial_rollback": {
+    "plasticity_ratio": 0.0003,
+    "post_rollback_max_abs_weight_drift": 0.0,
+    "promoted": false,
+    "replay_kl_proxy": 0.001944,
+    "rollback_verified": true,
+    "state_dict_keys_match": true,
+    "verdict": "REJECT_PLASTICITY_STARVED"
+  },
+  "chain_hops": [
+    {
+      "fp32_pre_polar_anchor_leak_frob": 9.598543873009413e-08,
+      "hop": 1,
+      "plasticity_ratio": 0.5229,
+      "promoted": false,
+      "replay_kl_proxy": 6.9e-05,
+      "skipped_nonfinite": 0,
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "wall_sec": 10.59
+    },
+    {
+      "fp32_pre_polar_anchor_leak_frob": 9.493112178170318e-08,
+      "hop": 2,
+      "plasticity_ratio": 0.5305,
+      "promoted": false,
+      "replay_kl_proxy": 2.2e-05,
+      "skipped_nonfinite": 0,
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "wall_sec": 10.6
+    },
+    {
+      "fp32_pre_polar_anchor_leak_frob": 9.390322988934464e-08,
+      "hop": 3,
+      "plasticity_ratio": 0.5297,
+      "promoted": false,
+      "replay_kl_proxy": 5.8e-05,
+      "skipped_nonfinite": 0,
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "wall_sec": 15.13
+    },
+    {
+      "fp32_pre_polar_anchor_leak_frob": 8.912432537594623e-08,
+      "hop": 4,
+      "plasticity_ratio": 0.5314,
+      "promoted": false,
+      "replay_kl_proxy": 3e-06,
+      "skipped_nonfinite": 0,
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "wall_sec": 13.66
+    },
+    {
+      "fp32_pre_polar_anchor_leak_frob": 9.088437825991054e-08,
+      "hop": 5,
+      "plasticity_ratio": 0.5387,
+      "promoted": false,
+      "replay_kl_proxy": 3.3e-05,
+      "skipped_nonfinite": 0,
+      "verdict": "REJECT_PLASTICITY_STARVED",
+      "wall_sec": 8.13
+    }
+  ],
+  "config": {
+    "delta_r": 64,
+    "lr": 0.04,
+    "n_hops": 5,
+    "steps": 35
+  },
+  "hardware": {
+    "device": "mps",
+    "provider": "local",
+    "ram_gb": 36
+  },
+  "hops_promoted": 0,
+  "max_anchor_leak_frob": 9.598543873009413e-08,
+  "max_replay_kl_proxy": 6.9e-05,
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "receipt_sha256": "a375f4b77137e86493fec0759689fde01b3c2fcab5eb9d9a06a1e59e3d0825c9",
+  "schema": "playbox.l4_echelon.chain_rollback_local.v1",
+  "wall_sec": 290.06
+}
