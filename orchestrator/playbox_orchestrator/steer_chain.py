@@ -23,8 +23,6 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Annotated, Protocol, TypedDict
 
-from langgraph.graph import END, START, StateGraph
-
 
 class SteerBackend(Protocol):
     def steer(self, *, direction_file: str, prompts: list[str], layers: list[int], coef: float, max_new_tokens: int, probe: bool = False) -> dict: ...
@@ -105,16 +103,20 @@ def _hop_node(cfg: Config, i: int):
     return node
 
 
+class _Chain:
+    def __init__(self, cfg: Config) -> None:
+        self._nodes = [_hop_node(cfg, i) for i in range(cfg.hops)]
+
+    def invoke(self, state: State) -> dict:
+        cur: State = {**state, "hops": list(state.get("hops", []))}
+        for node in self._nodes:
+            out = node(cur)
+            cur["hops"] = cur["hops"] + list(out.get("hops", []))
+        return cur
+
+
 def build_chain(cfg: Config):
-    g = StateGraph(State)
-    names = [f"hop{i}" for i in range(cfg.hops)]
-    for i, n in enumerate(names):
-        g.add_node(n, _hop_node(cfg, i))
-    g.add_edge(START, names[0])
-    for a, b in zip(names, names[1:]):
-        g.add_edge(a, b)
-    g.add_edge(names[-1], END)
-    return g.compile()
+    return _Chain(cfg)
 
 
 # ---- statistics --------------------------------------------------------------------------------------

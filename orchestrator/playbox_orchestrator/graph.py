@@ -12,12 +12,10 @@ from __future__ import annotations
 import operator
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, TypedDict
-
-from langgraph.graph import END, START, StateGraph
-from langgraph.types import Send
 
 from .a2a import Peer, PeerError, TaskResult
 
@@ -47,10 +45,6 @@ def _git(repo: Path, *args: str, stdin: str | None = None) -> subprocess.Complet
         ["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", *args],
         input=stdin, capture_output=True, text=True,
     )
-
-
-def _plan(state: State):
-    return [Send("delegate", _Job(index=i, subtask=s)) for i, s in enumerate(state["subtasks"])]
 
 
 def _delegate(job: _Job):
@@ -95,14 +89,21 @@ def _merge(state: State):
     return {"merged": report}
 
 
+class _Graph:
+    def invoke(self, state: State) -> dict:
+        subtasks = state.get("subtasks", [])
+        results: list[tuple[int, str, TaskResult | str]] = list(state.get("results", []))
+        if subtasks:
+            jobs = [_Job(index=i, subtask=s) for i, s in enumerate(subtasks)]
+            with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+                for out in pool.map(_delegate, jobs):
+                    results.extend(out["results"])
+        next_state: State = {**state, "results": results}
+        return {**next_state, **_merge(next_state)}
+
+
 def build_graph():
-    g = StateGraph(State)
-    g.add_node("delegate", _delegate)
-    g.add_node("merge", _merge)
-    g.add_conditional_edges(START, _plan, ["delegate"])
-    g.add_edge("delegate", "merge")
-    g.add_edge("merge", END)
-    return g.compile()
+    return _Graph()
 
 
 def delegate_and_merge(repo: str, subtasks: list[Subtask]) -> dict:

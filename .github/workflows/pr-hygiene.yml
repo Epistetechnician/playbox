@@ -18,3 +18,14 @@ jobs:
             echo "::error::PR body carries AI attribution; remove it."
             exit 1
           fi
+  comment-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: No unlinked comments in added lines
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff --unified=0 --no-color "origin/${BASE_REF}...HEAD" | python3 scripts/commenthygiene.py --diff-stdin
