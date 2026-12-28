@@ -437,7 +437,7 @@ flowchart TB
     CR --> c1["playbox-net<br/>host, grants, A2A, latent, steer"]
     CR --> c2["playbox-core<br/>history, attest, memory, evaluator"]
     CR --> c3["playbox-runner<br/>docker, libkrun, openshell"]
-    CR --> c4["playbox-mcp, -cli, -rap, -bridge, -git"]
+    CR --> c4["playbox-mcp, -cli, -rap, -bridge, -git, -rooms"]
 
     RS --> r1["steer/<br/>steering, telepathy, hub, swarm"]
     RS --> r2["challenge/<br/>Commons gate"]

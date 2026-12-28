@@ -10,6 +10,7 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 ## [Unreleased]
 
 ### Added
+- `playbox-rooms`: one service that hosts many rooms on a server, opened and closed over a local HTTP API with signed receipts. Members can run Python through Pantheon. See `docs/room-service.md`.
 - Multi-language pinned-commit `AtlasCodeShard` scaling harness (57 Rust/TypeScript/JavaScript/Go repositories) with CUDA/T4 learned-resampler evaluation, strict train/eval file disjointness, PQ-signed shard/adapter verification, explicit online-token versus KV-slot compression metrics, and a T4-adapted L4 v2 ablation runner.
 - Capabilities are read-only or mutating, decided by the host (`--read-only-cap`), and untagged ones are mutating. An approval now names one exact call and works once.
 - `playbox_approvals`: rooms hosted through MCP can list, deny and approve waiting capability calls. Approving takes a capability from `playbox approve`, signed by a key in `PLAYBOX_APPROVERS`, so the hosting agent cannot approve on its own.
