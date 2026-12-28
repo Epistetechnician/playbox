@@ -204,6 +204,20 @@ pub struct UpArgs {
     /// `approve ID` in --console. Needs --runtime.
     #[arg(long, value_name = "FILE")]
     pub capabilities: Option<String>,
+    #[arg(
+        long = "read-only-cap",
+        value_name = "NAME",
+        value_delimiter = ',',
+        help = "Tag this capability read-only, so its calls run without your approval; repeatable. Untagged capabilities are mutating, and a tag in the --capabilities file cannot lower that"
+    )]
+    pub read_only_cap: Vec<String>,
+    #[arg(
+        long = "unattended-cap",
+        value_name = "NAME",
+        value_delimiter = ',',
+        help = "Let this mutating capability run without your approval (recorded in the audit log); repeatable"
+    )]
+    pub unattended_cap: Vec<String>,
     /// Linux, libkrun: run each task's helper in a jail, under a cgroup, behind a network filter (docs/libkrun.md)
     #[arg(long)]
     pub confine: bool,

@@ -264,6 +264,7 @@ async fn a_live_host_survives_many_thousands_of_mangled_requests() {
             timeout_secs: None,
             mem_mib: None,
             mount_repo: false,
+            effect: None,
         }],
         repo: Some(repo.clone()),
         idle_timeout: Duration::from_secs(3),

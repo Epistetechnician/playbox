@@ -81,6 +81,21 @@ impl TemplateKind {
     }
 
     #[must_use]
+    pub fn effect_policy(self) -> crate::capabilities::EffectPolicy {
+        let read_only: &[&str] = match self {
+            Self::Swe => &["git_status"],
+            Self::Review => &["secret_scan"],
+            Self::Ops => &["health_check"],
+            Self::Hillclimb => &["status"],
+            _ => &[],
+        };
+        crate::capabilities::EffectPolicy {
+            read_only: read_only.iter().map(ToString::to_string).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[must_use]
     pub fn spec(self) -> TemplateSpec {
         let cap = |name: &str, argv: &[&str], approval: bool, timeout_secs: u64| Capability {
             name: name.to_string(),
@@ -91,6 +106,7 @@ impl TemplateKind {
             timeout_secs: Some(timeout_secs),
             mem_mib: None,
             mount_repo: false,
+            effect: None,
         };
         match self {
             Self::Swe => TemplateSpec {
@@ -673,7 +689,8 @@ impl TemplateKind {
                         "memory_review": s.memory_review,
                         "capabilities": s.capabilities.iter().map(|c| json!({
                             "name": c.name,
-                            "approval": c.approval,
+                            "approval": k.effect_policy().needs_approval(c),
+                            "effect": k.effect_policy().effect_of(c),
                             "timeout_secs": c.timeout_secs,
                         })).collect::<Vec<_>>(),
                     })

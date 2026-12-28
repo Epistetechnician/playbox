@@ -43,6 +43,8 @@ IDs are never reused. A requirement that stops being true is marked `retired` wi
 | CAP-7 | A result is signed by the host and verified by the caller against the host id it dialed. | shipped |
 | CAP-8 | A call that was running when the host stopped is abandoned, never started again. | shipped |
 | CAP-9 | Capability bounds are Biscuit checks, so a verifier needs no host config to read them. | planned |
+| CAP-10 | Every capability is read-only or mutating. Only the host's own policy makes one read-only; untagged, unknown and self-declared tags count as mutating, and a mutating call needs the owner's approval unless the owner opted that capability out, which the audit log records. | shipped |
+| CAP-11 | An approval names one exact call (member, call id, capability and its definition, arguments, expiry), works once, and can be given only through the owner's console or control socket. | shipped |
 | **Conversations** | | |
 | CONV-1 | Only the roster can read or post; everyone else is refused. | shipped |
 | CONV-2 | Every entry carries its author's signature, which readers can verify. | shipped |

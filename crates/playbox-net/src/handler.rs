@@ -606,7 +606,9 @@ impl RoomHandler {
                 let cid = call.id.clone();
                 let cname = cmd;
                 tokio::spawn(async move {
-                    let deadline = std::time::Instant::now() + Duration::from_secs(300);
+                    let deadline = std::time::Instant::now()
+                        + Duration::from_millis(capabilities::APPROVAL_TTL_MS)
+                        + Duration::from_secs(300);
                     loop {
                         let Some(cur) = caps.book.view(&member, &cid) else {
                             break;

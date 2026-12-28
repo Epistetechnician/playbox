@@ -32,7 +32,7 @@ TEMPLATES = [
                    "allowed_hosts": ["github.com", "api.github.com", "crates.io", "index.crates.io", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"]},
         "budget": {"task_budget": 500, "max_members": 16, "max_concurrent": 4, "max_tasks_per_minute": 30},
         "memory_review": False,
-        "capabilities": [{"name": "test_suite", "approval": False, "timeout_secs": 300}, {"name": "git_status", "approval": False, "timeout_secs": 30}],
+        "capabilities": [{"name": "test_suite", "approval": True, "timeout_secs": 300}, {"name": "git_status", "approval": False, "timeout_secs": 30}],
     },
     {
         "id": "research",
@@ -43,7 +43,7 @@ TEMPLATES = [
                    "allowed_hosts": ["huggingface.co", "cdn-lfs.huggingface.co", "pypi.org", "files.pythonhosted.org", "arxiv.org"]},
         "budget": {"task_budget": 1000, "max_members": 24, "max_concurrent": 4, "max_tasks_per_minute": 40},
         "memory_review": False,
-        "capabilities": [{"name": "run_benchmark", "approval": False, "timeout_secs": 600}, {"name": "promote_candidate", "approval": True, "timeout_secs": 60}],
+        "capabilities": [{"name": "run_benchmark", "approval": True, "timeout_secs": 600}, {"name": "promote_candidate", "approval": True, "timeout_secs": 60}],
     },
     {
         "id": "review",

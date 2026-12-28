@@ -39,6 +39,7 @@ Do not run autonomous agents against live production or high-consequence systems
 | Pre-auth size, time and connection caps; bridge Origin/Host checks | decisions 38, 39 | |
 | Signed, hash-chained audit log that never records secrets or arguments | decision 40 | |
 | Signed releases, rollback, upgrade tests | decisions, `releasing.md` | REL-* |
+| Capabilities are read-only or mutating by the host's decision, mutating by default; a mutating call needs an owner approval bound to that exact call and used once. The owner can opt a capability out, which is logged. Rooms hosted through MCP have no approval console yet | `capabilities.rs`, [capabilities.md](capabilities.md) | CAP-10, CAP-11 |
 | Requirements register enforced in CI | `conformance/trace.py` | |
 
 ## Gaps against the CVP guidance
@@ -48,7 +49,7 @@ Do not run autonomous agents against live production or high-consequence systems
 | Egress blocked except the model API, through a localhost proxy with the key injected from outside | Linux confinement filters by address; macOS has no filter. No API proxy. | BOX-7: a host-side proxy and a per-task egress log |
 | Pre-engagement validation: have a model try to escape, supervised and offline | Scripted probes exist (BOX-6). Run against a real guest on macOS and on nested arm64 KVM, all probes held ([tested-on.md](tested-on.md)). Bare-metal KVM and a model-driven drill not run. | Run both on a bare-metal KVM host; run the model drill below for high-risk work |
 | Retain transcripts and egress logs 30 days; scan them | The audit log is tamper-evident but hash-only by design (decision 28). No egress log. | Opt-in retention mode, separate from the audit log |
-| Brokered, read-only vs mutating tools | Capability calls are authorized, re-checked while running, and can need owner approval. No read-only/mutating tag. | Tag capabilities; require approval for mutating ones by default |
+| Brokered, read-only vs mutating tools | Done for capabilities (CAP-10, CAP-11). The tag is the owner's statement and is not checked against what the command does. Sandboxed tasks (`run`) are not capabilities and carry no tag. | A way to approve calls in rooms hosted through MCP |
 | Human supervision with a halt | Revocation and task stop work; there is no watcher view. | A live feed of tool calls and egress with a stop button |
 | Firecracker on Linux | We use libkrun/KVM. The runner, the escape drill and the confinement around a real guest (BOX-3) passed on nested arm64 KVM ([tested-on.md](tested-on.md)); bare metal and x86-64 are untested. | Test BOX-3; evaluate Firecracker only if libkrun/KVM fails the drill |
 | Hardware-pinned attestation | Software tiers only; no hardware TPM tested | Decisions 29-38 describe the path |
@@ -66,7 +67,6 @@ Do not run autonomous agents against live production or high-consequence systems
 - Opt-in transcript and egress retention (30 days), separate from the hash-only audit log.
 
 **Later**
-- Read-only vs mutating capability tags and default approval for mutating ones.
 - A supervisor view with a halt control.
 - BOX-4: measure the seccomp allow-list on a real workload.
 - Multi-host revocation persistence (decision 11), an independent audit, hardware attestation roots.

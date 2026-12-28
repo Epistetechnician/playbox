@@ -82,6 +82,7 @@ pub struct HostConfig {
     pub browse: Option<Arc<browse::Browser>>,
     /// Operations offered to members by name (see [`capabilities`]). Needs `runner`; each member's grant lists the names.
     pub capabilities: Vec<capabilities::Capability>,
+    pub capability_effects: capabilities::EffectPolicy,
     /// Where calls are kept across restarts. `None`: `<state dir>/calls.json` for a host opened with a state directory.
     pub calls_store: Option<PathBuf>,
     /// Where conversations are kept across restarts. `None`: `<state dir>/conversations.json` for a host opened with a state directory.
@@ -133,6 +134,7 @@ impl Default for HostConfig {
             memory: None,
             browse: None,
             capabilities: Vec::new(),
+            capability_effects: capabilities::EffectPolicy::default(),
             calls_store: None,
             conversations_store: None,
             leases_store: None,
@@ -440,7 +442,11 @@ impl Host {
         let standing_state = state.clone();
         let caps = Arc::new(
             capabilities::Engine::new(
-                capabilities::Book::new(cfg.capabilities.clone(), cfg.calls_store.clone())?,
+                capabilities::Book::with_policy(
+                    cfg.capabilities.clone(),
+                    &cfg.capability_effects,
+                    cfg.calls_store.clone(),
+                )?,
                 cfg.runner.clone(),
                 audit.clone(),
                 cfg.scratch_quota,
@@ -455,6 +461,13 @@ impl Host {
                 member_standing(&st, &id, crate::grants::now_secs())
             })),
         );
+        if !cfg.capabilities.is_empty() {
+            audit.record(
+                "capability_policy",
+                None,
+                json!({ "capabilities": caps.book.effect_summary() }),
+            );
+        }
         let roomlog = crate::roomsync::RoomLogNode::new(
             auth.public_bytes(),
             (*attest_key).clone(),
@@ -644,6 +657,11 @@ impl Host {
                     self.caps.book.set_approval(name, apv);
                 }
             }
+            self.audit.record(
+                "capability_policy",
+                None,
+                json!({ "capabilities": self.caps.book.effect_summary() }),
+            );
         }
         let cap_names = self.caps.book.names();
         let allowed_summary: Vec<String> = lim
@@ -927,11 +945,6 @@ impl Host {
         self.caps.book.pending()
     }
 
-    /// Approve or deny a waiting call (`member/id`, or the id alone if only one waiting call has it).
-    ///
-    /// # Errors
-    ///
-    /// Fails if no single waiting call matches.
     pub fn decide_call(&self, which: &str, approve: bool) -> Result<capabilities::Call> {
         self.caps.decide(which, approve)
     }

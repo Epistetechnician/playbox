@@ -11,6 +11,11 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 
 ### Added
 - Multi-language pinned-commit `AtlasCodeShard` scaling harness (57 Rust/TypeScript/JavaScript/Go repositories) with CUDA/T4 learned-resampler evaluation, strict train/eval file disjointness, PQ-signed shard/adapter verification, explicit online-token versus KV-slot compression metrics, and a T4-adapted L4 v2 ablation runner.
+- Capabilities are read-only or mutating, decided by the host (`--read-only-cap`), and untagged ones are mutating. An approval now names one exact call and works once.
+
+### Changed
+- **Calls to a capability the owner has not tagged now wait for approval**, including ones that ran unattended before. Keep the old behavior with `--unattended-cap NAME` (or `PLAYBOX_UNATTENDED_CAPS` for rooms hosted through MCP); the audit log records it. See `docs/capabilities.md`.
+- `approve` in the host console and control socket takes the approval id that `calls` prints, not the call id. `deny` takes either.
 
 ## [0.4.8] - 2026-11-26
 

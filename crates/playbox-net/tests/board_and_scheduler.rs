@@ -106,6 +106,7 @@ async fn manifest_handles_mentions_durable_inbox_and_slash_commands() {
         timeout_secs: Some(30),
         mem_mib: None,
         mount_repo: true,
+        effect: None,
     };
 
     let cfg = HostConfig {
@@ -114,6 +115,10 @@ async fn manifest_handles_mentions_durable_inbox_and_slash_commands() {
         template: Some(TemplateKind::Hillclimb.spec().id.to_string()),
         goal: Some("Minimize latency on main without regressing accuracy.".into()),
         capabilities: vec![eval_cap],
+        capability_effects: playbox_net::capabilities::EffectPolicy {
+            unattended: ["eval".to_string()].into(),
+            ..Default::default()
+        },
         schedules: vec![ScheduleSpec {
             id: "periodic-ping".into(),
             trigger: ScheduleTrigger::Every { secs: 1 },

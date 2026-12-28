@@ -192,7 +192,7 @@ fn base_tool_list() -> Value {
                 "browse_javascript": {"type": "boolean", "description": "Run the pages' scripts. Default false."},
                 "memory_url": {"type": "string", "description": "Give the room a shared memory kept by a Hindsight server running beside this host, e.g. http://127.0.0.1:8888/v1/default. Members then use playbox_room_remember and playbox_room_recall."},
                 "memory_review": {"type": "boolean", "description": "Hold members' memory entries as pending until you accept them. Default false."},
-                "capabilities": {"type": "array", "items": {"type": "object"}, "description": "Operations members may call by name, each run once in the sandbox (docs/capabilities.md): {name, argv with {param} placeholders, params {name: {allowed, max_len}}, approval, image, timeout_secs}. Needs a runtime."},
+                "capabilities": {"type": "array", "items": {"type": "object"}, "description": "Operations members may call by name, each run once in the sandbox (docs/capabilities.md): {name, argv with {param} placeholders, params {name: {allowed, max_len}}, approval, image, timeout_secs}. Needs a runtime. Calls need the owner's approval unless the owner names the capability in PLAYBOX_READ_ONLY_CAPS or PLAYBOX_UNATTENDED_CAPS in this server's environment; a room hosted here has no approval console, so other calls expire unanswered (host with `playbox up` to approve them)."},
                 "allowed_secrets": {"type": "array", "items": {"type": "string"}, "description": "Names of secrets in the host's secrets directory that members' tasks may read at /run/secrets. Never shown to members; the audit log records names and hashes."},
                 "egress": {"description": "Host-side model-API egress proxy config (`libkrun`): path to a JSON file, array of upstreams, or `{upstreams, log_file}`."},
                 "allowed_egress": {"type": "array", "items": {"type": "string"}, "description": "Names of upstreams from `egress` that members' tasks may reach through the host-side proxy. The host injects credentials outside the guest."},
@@ -586,7 +586,7 @@ fn base_tool_list() -> Value {
                 "max_concurrent": {"type": "integer", "description": "Host only: update max concurrent tasks per member"},
                 "max_tasks_per_minute": {"type": "integer", "description": "Host only: update max tasks per minute per member"},
                 "memory_review": {"type": "boolean", "description": "Host only: require owner review before shared memory entries are indexed"},
-                "capability_approvals": {"type": "object", "additionalProperties": {"type": "boolean"}, "description": "Host only: map of capability name -> approval boolean"}
+                "capability_approvals": {"type": "object", "additionalProperties": {"type": "boolean"}, "description": "Host only: map of capability name -> true to require the owner's approval. Turning approval off is refused here; the owner does it outside the agent's tools"}
             }), &[]),
         tool("playbox_lineage_check",
             "Replay a chain of signed variants (oldest first, each with the patch the host computed) against a custodian-signed evaluator. Refuses variants that edit protected paths, use an untrusted evaluator or have the wrong patch, and reports whether the last one beats its parent with a one-sided confidence bound.",

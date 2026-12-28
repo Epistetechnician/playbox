@@ -171,7 +171,7 @@ pub async fn serve(
                                 )
                             })
                             .collect();
-                        serde_json::json!({"id": c.id, "member": c.member, "name": c.name, "args": args, "created_ms": c.created_ms})
+                        serde_json::json!({"id": c.id, "member": c.member, "name": c.name, "args": args, "created_ms": c.created_ms, "request_hash": c.request_hash, "approval_id": c.approval.as_ref().map(|a| &a.id), "expires_ms": c.approval.as_ref().map(|a| a.expires_ms)})
                     })
                     .collect();
                 serde_json::Value::Array(list).to_string()
@@ -231,7 +231,7 @@ pub async fn serve(
                 }
             }
             (Some("handoffs"), tid) => host.checkpoint_list(tid).to_string(),
-            _ => "error: ping | link [GUEST ID] | calls | approve ID | deny ID | members | revoke MEMBER ID | launch MEMBER HARNESS [MODEL [IMAGE]] | policy | policy_set JSON | memory | memory_act JSON | replay [TASK_ID [run]] | handoffs [ID]".to_string(),
+            _ => "error: ping | link [GUEST ID] | calls | approve APPROVAL_ID | deny ID | members | revoke MEMBER ID | launch MEMBER HARNESS [MODEL [IMAGE]] | policy | policy_set JSON | memory | memory_act JSON | replay [TASK_ID [run]] | handoffs [ID]".to_string(),
         };
         let _ = wr.write_all(format!("{reply}\n").as_bytes()).await;
     }
