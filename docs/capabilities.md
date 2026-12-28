@@ -66,9 +66,11 @@ after a dropped connection cannot run the command twice.
 Limits: 8 open calls and 256 stored calls per member, 16 arguments, output clipped to 64 KiB. Not built: arguments as Biscuit checks
 (today the bounds are the host's definition, enforced by the host, not carried in the token). Results are signed by the host key (see above).
 
-Cost of the tag for a read-only call, against the version before it (Apple silicon laptop, release build, 2026-12-28, median of 8 alternating
-runs): recording a call takes 21.1 µs instead of 20.9 µs, and a whole host-side call with a runner that does nothing takes 291 µs instead of
-290 µs, which is within the spread between runs. Repeat with `cargo run --release -p playbox-net --example capability_overhead`.
+Cost of the tag for a read-only call, against the version before it (Apple silicon laptop shared with other work, release build, 2026-12-28,
+median of 20 runs each, order alternated): recording a call takes 21.4 µs instead of 21.3 µs, and a whole host-side call with a runner that does
+nothing takes 318 µs instead of 293 µs, about 25 µs or 9% more. A real sandbox start is not included. The benchmark writes the audit log to
+stderr (discarded) and polls for the result, so part of the difference may be lock contention with the poller; the cause was not isolated.
+Repeat with `cargo run --release -p playbox-net --example capability_overhead 2>/dev/null`.
 
 The Lean model in `lean/Playbox/Grants.lean` covers grants: attenuation, expiry, revocation and resource limits. It has no notion of
 capability effects or approvals, so nothing in this file is proved there; tests check it.

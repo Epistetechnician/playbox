@@ -68,12 +68,7 @@ async fn main() -> Result<()> {
         b.finish("member", &id, Some(0), false, "", "");
     }
 
-    let dir = std::env::temp_dir().join(format!("playbox-cap-overhead-{}", std::process::id()));
-    std::fs::create_dir_all(&dir)?;
-    let audit = Audit::open(
-        &dir.join("audit.log"),
-        ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
-    )?;
+    let audit = Audit::stderr(ed25519_dalek::SigningKey::from_bytes(&[7; 32]));
     let engine = Arc::new(Engine::new(
         book()?,
         Some(Arc::new(Noop)),
@@ -95,7 +90,6 @@ async fn main() -> Result<()> {
         }
         whole.push(t.elapsed().as_nanos());
     }
-    std::fs::remove_dir_all(&dir)?;
     println!(
         "submit_us={:.3} call_us={:.1}",
         median(submit),
