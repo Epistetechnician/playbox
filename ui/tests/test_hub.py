@@ -921,7 +921,7 @@ def test_http():
                     out = "ok"
                 elif w[0] == "calls":
                     out = json.dumps(fcalls)
-                elif w[0] in ("approve", "deny") and len(w) == 2 and w[1] in [f"{x['member']}/{x['id']}" for x in fcalls]:
+                elif w[0] in ("approve", "deny") and len(w) == 2 and w[1] in [x.get("approval_id") or f"{x['member']}/{x['id']}" for x in fcalls]:
                     fgot.append(line)
                     fcalls.clear()
                     out = f"ok {w[0]}d c1"
@@ -943,6 +943,10 @@ def test_http():
         st, dj, _ = a.req("POST", f"/api/approvals/{fid}/mmmmmmmm%2Fc1", {"decision": "deny"})
         check("approvals: deny reaches the host with the member/id, and the call clears", st == 200 and dj["ok"] is True and fgot == ["deny mmmmmmmm/c1"] and a.req("GET", "/api/approvals")[1]["approvals"] == [])
         check("approvals: the decision is in the audit trail", any("denied from the hub" in e.get("text", "") for e in a.req("GET", "/api/system")[1]["events"]))
+        code = "5e" * 16
+        fcalls.append({"id": "c2", "member": "m" * 8, "name": "run_tests", "args": {}, "created_ms": 1, "approval_id": code})
+        st, dj, _ = a.req("POST", f"/api/approvals/{fid}/{code}", {"decision": "approve"})
+        check("approvals: approve sends the host the approval id, not the call id", st == 200 and dj["ok"] is True and fgot[-1] == f"approve {code}", str((st, dj, fgot)))
         fsock.close()
 
         check("room removal works (step-up satisfied locally)", a.req("DELETE", f"/api/rooms/{rid}")[0] == 200 and not any(x["id"] == rid for x in a.req("GET", "/api/rooms")[1]["rooms"]))
