@@ -19,7 +19,7 @@ def run(ctx):
     gid = guest.ok("playbox_status")["guest_id"]
 
     def start_host():
-        host = ctx.mcp("host", PLAYBOX_ALLOW_UNSAFE_RUNNER="1")
+        host = ctx.mcp("host", PLAYBOX_ALLOW_UNSAFE_RUNNER="1", PLAYBOX_UNATTENDED_CAPS="tick,slow")
         return host, host.ok("playbox_create", transport="local", name="restart-room", unsafe_process_runner=True, capabilities=caps, uses=1, for_guest=gid)
 
     host, created = start_host()

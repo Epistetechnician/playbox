@@ -277,6 +277,15 @@ impl Server {
                     None | Some(Value::Null) => tpl_spec.as_ref().map(|s| s.capabilities.clone()).unwrap_or_default(),
                     Some(v) => serde_json::from_value(v.clone()).context("capabilities must be an array of {name, argv, params, approval, image, timeout_secs}")?,
                 },
+                capability_effects: {
+                    let mut policy = playbox_net::capabilities::EffectPolicy::from_env();
+                    if a.get("capabilities").is_none_or(Value::is_null) {
+                        if let Some(t) = tpl {
+                            policy.read_only.extend(t.effect_policy().read_only);
+                        }
+                    }
+                    policy
+                },
                 ..Default::default()
             };
             let transport = match transport_arg(a)? {
@@ -654,6 +663,7 @@ impl Server {
                 "host_id": h.endpoint_id().to_string(),
                 "revocations": h.revocation_notices().len(),
                 "policy": h.policy_snapshot(),
+                "calls_waiting_for_approval": h.pending_calls().len(),
             })
         });
         let guest = self.client.as_ref().map(|_| {
@@ -697,6 +707,20 @@ impl Server {
                 .host
                 .as_ref()
                 .ok_or_else(|| anyhow!("only the room's host can update live policy guardrails"))?;
+            let snap = host.policy_snapshot();
+            let lowered = snap["capabilities"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|c| {
+                    c["approval"] == json!(true)
+                        && c["name"].as_str().is_some_and(|n| {
+                            a["capability_approvals"].get(n) == Some(&json!(false))
+                        })
+                });
+            if lowered {
+                bail!("only the room's owner can turn off approval for a capability, outside the agent's tools: set PLAYBOX_UNATTENDED_CAPS or PLAYBOX_READ_ONLY_CAPS where this server starts (docs/capabilities.md)");
+            }
             return host.update_policy(a);
         }
         if let Some(host) = &self.host {

@@ -128,6 +128,7 @@ pub async fn up(a: UpArgs) -> Result<()> {
             .unwrap_or_else(|| "room".to_string())
     });
     let mem_review = a.memory_review || tpl_spec.as_ref().is_some_and(|s| s.memory_review);
+    let (capabilities, capability_effects) = offered_capabilities(&a, tpl_kind)?;
     let cfg = HostConfig {
         min_isolation,
         // A host with a state directory logs into it; one without logs to stderr, so activity is never invisible.
@@ -138,22 +139,8 @@ pub async fn up(a: UpArgs) -> Result<()> {
             .or_else(|| state.is_none().then(|| PathBuf::from("-"))),
         repo: repo.map(PathBuf::from),
         runner,
-        capabilities: {
-            let mut caps: Vec<playbox_net::capabilities::Capability> = match &a.capabilities {
-                None => tpl_spec
-                    .as_ref()
-                    .map(|s| s.capabilities.clone())
-                    .unwrap_or_default(),
-                Some(file) => serde_json::from_slice(
-                    &std::fs::read(file).with_context(|| format!("reading {file}"))?,
-                )
-                .with_context(|| format!("{file} must be a JSON array of capabilities"))?,
-            };
-            for raw in &a.cmd {
-                caps.push(parse_cmd_capability(raw, a.repo.is_some())?);
-            }
-            caps
-        },
+        capabilities,
+        capability_effects,
         steer: match a.steer_store.clone() {
             None => None,
             Some(store) => Some(std::sync::Arc::new(playbox_net::steer::SteerHost::open(
@@ -399,7 +386,7 @@ pub async fn up(a: UpArgs) -> Result<()> {
     };
     if a.console {
         println!(
-            "host console: link [GUEST ID] | members | audit [N] | revoke <member id> | calls | approve <call id> | deny <call id> | roomlog | roomlog-add <peer address> | roomlog-remove <host id> | roomlog-problem <hash> <j> <noise ppm> <gain ppm> <baseline> | roomlog-promote <problem> <candidate> | quit"
+            "host console: link [GUEST ID] | members | audit [N] | revoke <member id> | calls | approve <approval id> | deny <call id> | roomlog | roomlog-add <peer address> | roomlog-remove <host id> | roomlog-problem <hash> <j> <noise ppm> <gain ppm> <baseline> | roomlog-promote <problem> <candidate> | quit"
         );
         tokio::select! { r = console(&host) => r?, () = serve => {} }
     } else {
@@ -768,6 +755,43 @@ pub async fn join(a: JoinArgs) -> Result<()> {
     Ok(())
 }
 
+fn offered_capabilities(
+    a: &UpArgs,
+    template: Option<playbox_net::templates::TemplateKind>,
+) -> Result<(
+    Vec<playbox_net::capabilities::Capability>,
+    playbox_net::capabilities::EffectPolicy,
+)> {
+    let mut policy = playbox_net::capabilities::EffectPolicy::default();
+    let mut caps: Vec<playbox_net::capabilities::Capability> = match (&a.capabilities, template) {
+        (Some(file), _) => {
+            serde_json::from_slice(&std::fs::read(file).with_context(|| format!("reading {file}"))?)
+                .with_context(|| format!("{file} must be a JSON array of capabilities"))?
+        }
+        (None, Some(t)) => {
+            policy = t.effect_policy();
+            t.spec().capabilities
+        }
+        (None, None) => Vec::new(),
+    };
+    for raw in &a.cmd {
+        caps.push(parse_cmd_capability(raw, a.repo.is_some())?);
+    }
+    policy.read_only.extend(a.read_only_cap.iter().cloned());
+    policy.unattended.extend(a.unattended_cap.iter().cloned());
+    let unknown = policy.unknown_names(&caps);
+    if !unknown.is_empty() {
+        bail!(
+            "--read-only-cap / --unattended-cap name capabilities this room does not offer: {}",
+            unknown.join(", ")
+        );
+    }
+    for c in caps.iter().filter(|c| policy.needs_approval(c)) {
+        eprintln!("capability {}: each call waits for your approval (`calls`, then `approve APPROVAL_ID`; docs/capabilities.md)", c.name);
+    }
+    Ok((caps, policy))
+}
+
 /// Parse `--cmd name=program [args...]` into a pinned-argv sandboxed [`playbox_net::capabilities::Capability`].
 fn parse_cmd_capability(
     raw: &str,
@@ -811,6 +835,7 @@ fn parse_cmd_capability(
         timeout_secs: Some(300),
         mem_mib: None,
         mount_repo,
+        effect: None,
     };
     cap.validate()?;
     Ok(cap)
@@ -1197,6 +1222,9 @@ async fn console(host: &Host) -> Result<()> {
                             // the arguments with control and invisible characters escaped, so the line reads as what will run.
                             let shown: std::collections::BTreeMap<_, _> = c.args.iter().map(|(k, v)| (playbox_net::capabilities::display_safe(k), playbox_net::capabilities::display_safe(v))).collect();
                             println!("  {}/{}  {} {}", c.member, c.id, c.name, serde_json::to_string(&shown)?);
+                            if let Some(a) = &c.approval {
+                                println!("    approve {}", a.id);
+                            }
                         }
                     }
                     (Some(verb @ ("approve" | "deny")), Some(id)) => match host.decide_call(id, verb == "approve") {
@@ -1268,7 +1296,7 @@ async fn console(host: &Host) -> Result<()> {
                             None => println!("give the host's id as 64 hex characters (see `roomlog`)"),
                         }
                     }
-                    _ => println!("link | members | audit [N] | revoke <member id> | calls | approve <call id> | deny <call id> | roomlog | roomlog-add <peer address> | roomlog-remove <host id> | roomlog-problem <hash> <j> <noise ppm> <gain ppm> <baseline> | roomlog-promote <problem> <candidate> | quit"),
+                    _ => println!("link | members | audit [N] | revoke <member id> | calls | approve <approval id> | deny <call id> | roomlog | roomlog-add <peer address> | roomlog-remove <host id> | roomlog-problem <hash> <j> <noise ppm> <gain ppm> <baseline> | roomlog-promote <problem> <candidate> | quit"),
                 }
             }
         }

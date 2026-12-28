@@ -21,7 +21,7 @@ use crate::sync::LockExt;
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -45,6 +45,72 @@ pub struct ParamRule {
     pub max_len: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", from = "Value")]
+pub enum Effect {
+    ReadOnly,
+    Mutating,
+}
+
+impl From<Value> for Effect {
+    fn from(v: Value) -> Self {
+        if v.as_str() == Some("read_only") {
+            Self::ReadOnly
+        } else {
+            Self::Mutating
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EffectPolicy {
+    pub read_only: BTreeSet<String>,
+    pub unattended: BTreeSet<String>,
+}
+
+impl EffectPolicy {
+    #[must_use]
+    pub fn effect_of(&self, cap: &Capability) -> Effect {
+        if cap.effect != Some(Effect::Mutating) && self.read_only.contains(&cap.name) {
+            Effect::ReadOnly
+        } else {
+            Effect::Mutating
+        }
+    }
+
+    #[must_use]
+    pub fn needs_approval(&self, cap: &Capability) -> bool {
+        cap.approval
+            || (self.effect_of(cap) == Effect::Mutating && !self.unattended.contains(&cap.name))
+    }
+
+    #[must_use]
+    pub fn from_env() -> Self {
+        let names = |var: &str| {
+            std::env::var(var)
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        Self {
+            read_only: names("PLAYBOX_READ_ONLY_CAPS"),
+            unattended: names("PLAYBOX_UNATTENDED_CAPS"),
+        }
+    }
+
+    #[must_use]
+    pub fn unknown_names(&self, caps: &[Capability]) -> Vec<String> {
+        self.read_only
+            .union(&self.unattended)
+            .filter(|n| !caps.iter().any(|c| &c.name == *n))
+            .cloned()
+            .collect()
+    }
+}
+
 /// One operation the owner exposes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Capability {
@@ -65,6 +131,8 @@ pub struct Capability {
     /// Stage a clean read-only snapshot of the room repo's HEAD into the sandbox's scratch work directory before running.
     #[serde(default)]
     pub mount_repo: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<Effect>,
 }
 
 /// Characters that change how text is shown without being visible: bidi overrides and isolates, zero-width and joiner characters, the
@@ -97,6 +165,13 @@ fn plain_name(s: &str, max: usize) -> bool {
 }
 
 impl Capability {
+    fn definition_hash(&self) -> String {
+        let doc = json!({"name": self.name, "argv": self.argv, "params": self.params, "image": self.image, "timeout_secs": self.timeout_secs, "mem_mib": self.mem_mib, "mount_repo": self.mount_repo});
+        blake3::hash(canonical(&doc).as_bytes())
+            .to_hex()
+            .to_string()
+    }
+
     /// Check a definition: names, placeholders that match declared parameters, and no placeholder in the program position.
     ///
     /// # Errors
@@ -252,11 +327,65 @@ pub struct Call {
     pub created_ms: u64,
     #[serde(default)]
     pub outcome: Option<Outcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<Approval>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Approval {
+    pub id: String,
+    pub definition: String,
+    pub nonce: String,
+    pub expires_ms: u64,
 }
 
 const RESULT_DOMAIN: &str = "playbox.cap-result.v1";
+const APPROVAL_DOMAIN: &str = "playbox.cap-approval.v1";
+
+fn request_hash(name: &str, args: &BTreeMap<String, String>) -> String {
+    blake3::hash(canonical(&json!({"name": name, "args": args})).as_bytes())
+        .to_hex()
+        .to_string()
+}
 
 impl Call {
+    fn approval_id(&self, a: &Approval) -> String {
+        let doc = json!({"domain": APPROVAL_DOMAIN, "member": self.member, "call_id": self.id, "name": self.name, "request_hash": request_hash(&self.name, &self.args), "definition": a.definition, "nonce": a.nonce, "expires_ms": a.expires_ms});
+        blake3::hash(canonical(&doc).as_bytes()).to_hex()[..32].to_string()
+    }
+
+    fn request_approval(&mut self, cap: &Capability) -> Result<()> {
+        let mut a = Approval {
+            id: String::new(),
+            definition: cap.definition_hash(),
+            nonce: crate::random_bytes()?
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect(),
+            expires_ms: self.created_ms.saturating_add(APPROVAL_TTL_MS),
+        };
+        a.id = self.approval_id(&a);
+        self.approval = Some(a);
+        Ok(())
+    }
+
+    fn check_approval(&self, cap: &Capability) -> Result<(), String> {
+        let a = self
+            .approval
+            .as_ref()
+            .ok_or("this call needs the owner's approval and has none")?;
+        if now_ms() > a.expires_ms {
+            return Err("the approval expired before the call started".into());
+        }
+        if a.definition != cap.definition_hash() {
+            return Err("the capability's definition changed after the call was made".into());
+        }
+        if a.id != self.approval_id(a) {
+            return Err("the call does not match what its approval names".into());
+        }
+        Ok(())
+    }
+
     /// The canonical document the result hash covers, rebuilt from the outcome.
     fn result_hash_of(&self, o: &Outcome) -> String {
         let doc = json!({"call_id": self.id, "name": self.name, "args": self.args, "exit_code": o.exit_code, "timed_out": o.timed_out, "stdout": o.stdout, "stderr": o.stderr});
@@ -280,6 +409,7 @@ impl Call {
     pub fn signed(&self, key: &ed25519_dalek::SigningKey) -> Self {
         use ed25519_dalek::Signer;
         let mut c = self.clone();
+        c.approval = None;
         if let Some(o) = c.outcome.clone() {
             let sig = key.sign(&self.signed_bytes(&key.verifying_key().to_bytes(), &o));
             c.outcome = Some(Outcome {
@@ -338,6 +468,7 @@ struct Table {
 
 pub struct Book {
     caps: Mutex<BTreeMap<String, Capability>>,
+    effects: BTreeMap<String, Effect>,
     table: Mutex<Table>,
     store: Option<PathBuf>,
 }
@@ -378,9 +509,20 @@ impl Book {
     ///
     /// Fails if a definition is invalid, a name repeats, or the store file cannot be read.
     pub fn new(caps: Vec<Capability>, store: Option<PathBuf>) -> Result<Self> {
+        Self::with_policy(caps, &EffectPolicy::default(), store)
+    }
+
+    pub fn with_policy(
+        caps: Vec<Capability>,
+        policy: &EffectPolicy,
+        store: Option<PathBuf>,
+    ) -> Result<Self> {
         let mut map = BTreeMap::new();
-        for c in caps {
+        let mut effects = BTreeMap::new();
+        for mut c in caps {
             c.validate()?;
+            c.approval = policy.needs_approval(&c);
+            effects.insert(c.name.clone(), policy.effect_of(&c));
             if map.insert(c.name.clone(), c).is_some() {
                 bail!("two capabilities share a name");
             }
@@ -399,12 +541,18 @@ impl Book {
                     if c.state == State::Running {
                         c.state = State::Abandoned;
                     }
+                    if c.state == State::AwaitingApproval && c.approval.is_none() {
+                        if let Some(cap) = map.get(&c.name) {
+                            c.request_approval(cap)?;
+                        }
+                    }
                     table.calls.insert(key(&c.member, &c.id), c);
                 }
             }
         }
         let book = Self {
             caps: Mutex::new(map),
+            effects,
             table: Mutex::new(table),
             store,
         };
@@ -420,6 +568,24 @@ impl Book {
     #[must_use]
     pub fn list(&self) -> Vec<Capability> {
         self.caps.lock_recover().values().cloned().collect()
+    }
+
+    #[must_use]
+    pub fn effect(&self, name: &str) -> Effect {
+        self.effects.get(name).copied().unwrap_or(Effect::Mutating)
+    }
+
+    #[must_use]
+    pub fn effect_summary(&self) -> Value {
+        json!(self
+            .caps
+            .lock_recover()
+            .values()
+            .map(|c| {
+                let effect = self.effect(&c.name);
+                json!({"name": c.name, "effect": effect, "approval": c.approval, "unattended": effect == Effect::Mutating && !c.approval})
+            })
+            .collect::<Vec<_>>())
     }
 
     pub fn set_approval(&self, name: &str, approval: bool) -> bool {
@@ -442,6 +608,7 @@ impl Book {
             .map(|c| json!({
                 "name": c.name,
                 "approval": c.approval,
+                "effect": self.effect(&c.name),
                 "params": c.params.iter().map(|(k, r)| json!({"name": k, "allowed": r.allowed, "max_len": r.max_len.unwrap_or(DEFAULT_MAX_LEN)})).collect::<Vec<_>>(),
             }))
             .collect::<Vec<_>>())
@@ -484,9 +651,7 @@ impl Book {
             .cloned()
             .with_context(|| format!("no capability named {name:?}"))?;
         cap.bind(&args)?;
-        let request_hash = blake3::hash(canonical(&json!({"name": name, "args": args})).as_bytes())
-            .to_hex()
-            .to_string();
+        let request_hash = request_hash(name, &args);
         let mut t = self.table.lock_recover();
         self.expire(&mut t);
         let k = key(member, id);
@@ -535,7 +700,7 @@ impl Book {
         } else {
             State::Running
         };
-        let call = Call {
+        let mut call = Call {
             id: id.to_string(),
             member: member.to_string(),
             name: name.to_string(),
@@ -544,7 +709,11 @@ impl Book {
             state,
             created_ms: now_ms(),
             outcome: None,
+            approval: None,
         };
+        if state == State::AwaitingApproval {
+            call.request_approval(&cap)?;
+        }
         t.calls.insert(k, call.clone());
         self.save(&t);
         let next = if state == State::Running {
@@ -559,7 +728,11 @@ impl Book {
         let now = now_ms();
         for c in t.calls.values_mut() {
             if c.state == State::AwaitingApproval
-                && now.saturating_sub(c.created_ms) > APPROVAL_TTL_MS
+                && now
+                    > c.approval.as_ref().map_or_else(
+                        || c.created_ms.saturating_add(APPROVAL_TTL_MS),
+                        |a| a.expires_ms,
+                    )
             {
                 c.state = State::Expired;
             }
@@ -586,11 +759,16 @@ impl Book {
             .collect()
     }
 
-    /// The owner's decision on a waiting call, found by `member/id` or, if unambiguous, by id alone.
-    ///
-    /// # Errors
-    ///
-    /// Fails if no waiting call matches, or the id matches several.
+    #[must_use]
+    pub fn approval_text(&self, call: &Call) -> Option<String> {
+        let a = call.approval.as_ref()?;
+        let cap = self.caps.lock_recover().get(&call.name).cloned()?;
+        call.check_approval(&cap).ok()?;
+        let command = cap.bind(&call.args).ok()?;
+        let doc = json!({"approval_id": a.id, "member": call.member, "call_id": call.id, "capability": call.name, "command": command, "image": cap.image, "mount_repo": cap.mount_repo});
+        Some(display_safe(&canonical(&doc)))
+    }
+
     pub fn decide(&self, which: &str, approve: bool) -> Result<(Call, Next)> {
         let mut t = self.table.lock_recover();
         self.expire(&mut t);
@@ -598,16 +776,30 @@ impl Book {
             .calls
             .iter()
             .filter(|(k, c)| {
-                c.state == State::AwaitingApproval && (k.as_str() == which || c.id == which)
+                c.state == State::AwaitingApproval
+                    && (c.approval.as_ref().is_some_and(|a| a.id == which)
+                        || (!approve && (k.as_str() == which || c.id == which)))
             })
             .map(|(k, _)| k.clone())
             .collect();
         let [k] = hits.as_slice() else {
+            if approve {
+                bail!("no waiting call has the approval id {which:?}: it was used, denied or expired, or it is a call id (`calls` lists the approval id of each waiting call)");
+            }
             bail!("{} waiting calls match {which:?}", hits.len())
         };
         let Some(c) = t.calls.get_mut(k) else {
             bail!("waiting call {k:?} vanished")
         };
+        if approve {
+            let cap = self
+                .caps
+                .lock_recover()
+                .get(&c.name)
+                .cloned()
+                .context("the host no longer offers this capability")?;
+            c.check_approval(&cap).map_err(|e| anyhow::anyhow!(e))?;
+        }
         c.state = if approve {
             State::Running
         } else {
@@ -621,15 +813,43 @@ impl Book {
 
     /// Mark a call that has not finished as revoked. Returns it if it changed.
     pub fn revoke_call(&self, member: &str, id: &str) -> Option<Call> {
+        self.void_call(member, id, State::Revoked)
+    }
+
+    fn void_call(&self, member: &str, id: &str, state: State) -> Option<Call> {
         let mut t = self.table.lock_recover();
         let c = t.calls.get_mut(&key(member, id))?;
         if !matches!(c.state, State::AwaitingApproval | State::Running) {
             return None;
         }
-        c.state = State::Revoked;
+        c.state = state;
         let out = c.clone();
         self.save(&t);
         Some(out)
+    }
+
+    fn may_start(&self, member: &str, id: &str) -> Result<(), (State, String)> {
+        let t = self.table.lock_recover();
+        let caps = self.caps.lock_recover();
+        let Some((c, cap)) = t
+            .calls
+            .get(&key(member, id))
+            .and_then(|c| Some((c, caps.get(&c.name)?)))
+        else {
+            return Err((State::Denied, "the call or its capability is gone".into()));
+        };
+        if c.approval.is_none() && !cap.approval {
+            return Ok(());
+        }
+        c.check_approval(cap).map_err(|why| {
+            let lapsed = c.approval.as_ref().is_some_and(|a| now_ms() > a.expires_ms);
+            let state = if lapsed {
+                State::Expired
+            } else {
+                State::Denied
+            };
+            (state, why)
+        })
     }
 
     /// The command and limits for a call that is about to run.
@@ -767,7 +987,13 @@ impl Engine {
         }
         let (call, next) = self.book.submit(member, name, args, id)?;
         if next != Next::Nothing {
-            self.audit.record("capability_call", Some(member), json!({"call_id": id, "name": name, "request_hash": call.request_hash, "state": call.state}));
+            let effect = self.book.effect(name);
+            let approval = match (next == Next::Wait, effect) {
+                (true, _) => "owner",
+                (false, Effect::Mutating) => "unattended",
+                (false, Effect::ReadOnly) => "not_required",
+            };
+            self.audit.record("capability_call", Some(member), json!({"call_id": id, "name": name, "request_hash": call.request_hash, "state": call.state, "effect": effect, "approval": approval, "approval_id": call.approval.as_ref().map(|a| &a.id), "expires_ms": call.approval.as_ref().map(|a| a.expires_ms)}));
         }
         if next == Next::Run {
             self.start(member.to_string(), id.to_string());
@@ -785,7 +1011,7 @@ impl Engine {
         self.audit.record(
             "capability_decision",
             Some(&call.member),
-            json!({"call_id": call.id, "name": call.name, "approved": approve}),
+            json!({"call_id": call.id, "name": call.name, "approved": approve, "request_hash": call.request_hash, "approval_id": call.approval.as_ref().map(|a| &a.id)}),
         );
         if next == Next::Run {
             if let Err(why) = self.still_allowed(&call.member, &call.name) {
@@ -821,6 +1047,15 @@ impl Engine {
                     json!({"call_id": id, "name": capname, "reason": why}),
                 );
                 me.book.revoke_call(&member, &id);
+                return;
+            }
+            if let Err((state, why)) = me.book.may_start(&member, &id) {
+                me.audit.record(
+                    "capability_refused",
+                    Some(&member),
+                    json!({"call_id": id, "name": capname, "reason": why}),
+                );
+                me.book.void_call(&member, &id, state);
                 return;
             }
             let (exit, timed_out, out, err) = match me.book.plan(&member, &id) {
@@ -1001,7 +1236,27 @@ mod tests {
             timeout_secs: None,
             mem_mib: None,
             mount_repo: false,
+            effect: None,
         }
+    }
+
+    fn unattended(caps: Vec<Capability>, store: Option<PathBuf>) -> Result<Book> {
+        let policy = EffectPolicy {
+            unattended: caps.iter().map(|c| c.name.clone()).collect(),
+            ..Default::default()
+        };
+        Book::with_policy(caps, &policy, store)
+    }
+
+    fn approval_id(b: &Book, id: &str) -> String {
+        let c = b.pending().into_iter().find(|c| c.id == id).unwrap();
+        c.approval.unwrap().id
+    }
+
+    fn lapse(b: &Book, key: &str) {
+        let mut t = b.table.lock().unwrap();
+        let a = t.calls.get_mut(key).unwrap().approval.as_mut().unwrap();
+        a.expires_ms = 1;
     }
 
     fn args(f: &str, feat: &str) -> BTreeMap<String, String> {
@@ -1062,7 +1317,7 @@ mod tests {
     // REQ: CAP-3
     #[test]
     fn a_call_id_runs_once_and_a_retry_returns_the_same_call() {
-        let b = Book::new(vec![cap(false)], None).unwrap();
+        let b = unattended(vec![cap(false)], None).unwrap();
         let (c1, n1) = b.submit("m1", "run-tests", args("x", "a"), "id1").unwrap();
         assert_eq!(n1, Next::Run);
         assert_eq!(c1.state, State::Running);
@@ -1103,22 +1358,18 @@ mod tests {
             "a retry is not a new request"
         );
         assert_eq!(b.pending().len(), 1);
-        let (c, n) = b.decide("c1", true).unwrap();
+        let code = approval_id(&b, "c1");
+        let (c, n) = b.decide(&code, true).unwrap();
         assert_eq!((c.state, n), (State::Running, Next::Run));
-        assert!(b.decide("c1", true).is_err(), "decided once");
+        assert!(b.decide(&code, true).is_err(), "decided once");
         b.submit("m", "run-tests", args("y", "a"), "c2").unwrap();
         assert_eq!(b.decide("m/c2", false).unwrap().0.state, State::Denied);
         // Expiry.
         b.submit("m", "run-tests", args("z", "a"), "c3").unwrap();
-        b.table
-            .lock()
-            .unwrap()
-            .calls
-            .get_mut("m/c3")
-            .unwrap()
-            .created_ms = 0;
+        let code = approval_id(&b, "c3");
+        lapse(&b, "m/c3");
         assert_eq!(b.view("m", "c3").unwrap().state, State::Expired);
-        assert!(b.decide("c3", true).is_err());
+        assert!(b.decide(&code, true).is_err());
     }
 
     // REQ: CAP-8
@@ -1129,12 +1380,12 @@ mod tests {
         let store = dir.join("calls.json");
         let _ = std::fs::remove_file(&store);
         {
-            let b = Book::new(vec![cap(false)], Some(store.clone())).unwrap();
+            let b = unattended(vec![cap(false)], Some(store.clone())).unwrap();
             b.submit("m", "run-tests", args("x", "a"), "r1").unwrap();
             b.submit("m", "run-tests", args("y", "a"), "r2").unwrap();
             b.finish("m", "r2", Some(0), false, "out", "");
         }
-        let b = Book::new(vec![cap(false)], Some(store.clone())).unwrap();
+        let b = unattended(vec![cap(false)], Some(store.clone())).unwrap();
         assert_eq!(b.view("m", "r1").unwrap().state, State::Abandoned);
         assert_eq!(b.view("m", "r2").unwrap().state, State::Done);
         assert_eq!(
@@ -1150,7 +1401,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let store = dir.join("calls.json");
         std::fs::write(&store, [0xff, 0xfe, 0xfd]).unwrap();
-        assert!(Book::new(vec![cap(false)], Some(store.clone())).is_err());
+        assert!(unattended(vec![cap(false)], Some(store.clone())).is_err());
         assert_eq!(std::fs::read(&store).unwrap(), vec![0xff, 0xfe, 0xfd]);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1186,7 +1437,7 @@ mod tests {
         use ed25519_dalek::SigningKey;
         let host = SigningKey::from_bytes(&[3u8; 32]);
         let hid = host.verifying_key().to_bytes();
-        let b = Book::new(vec![cap(false)], None).unwrap();
+        let b = unattended(vec![cap(false)], None).unwrap();
         b.submit("alice", "run-tests", args("x", "a"), "s1")
             .unwrap();
         let done = b.finish("alice", "s1", Some(0), false, "hi", "").unwrap();
@@ -1230,7 +1481,7 @@ mod tests {
 
     #[test]
     fn the_result_hash_is_canonical_and_covers_the_output() {
-        let b = Book::new(vec![cap(false)], None).unwrap();
+        let b = unattended(vec![cap(false)], None).unwrap();
         b.submit("m", "run-tests", args("x", "a"), "h1").unwrap();
         b.submit("m", "run-tests", args("x", "a"), "h2").unwrap();
         let h1 = b
@@ -1268,5 +1519,110 @@ mod tests {
         }
         assert!(b.submit("m", "run-tests", args("x", "a"), "over").is_err());
         assert!(b.submit("other", "run-tests", args("x", "a"), "o0").is_ok());
+    }
+
+    // REQ: CAP-10 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn only_the_host_policy_makes_a_capability_read_only() {
+        let host_says = EffectPolicy {
+            read_only: BTreeSet::from(["run-tests".to_string()]),
+            ..Default::default()
+        };
+        let tagged = |tag: Value| -> Capability {
+            serde_json::from_value(json!({"name": "run-tests", "argv": ["true"], "effect": tag}))
+                .unwrap()
+        };
+        for tag in [json!(null), json!("read_only"), json!("readonly"), json!(7)] {
+            let c = tagged(tag);
+            let silent = EffectPolicy::default();
+            assert_eq!(silent.effect_of(&c), Effect::Mutating);
+            assert!(silent.needs_approval(&c));
+        }
+        let c = tagged(json!(null));
+        assert_eq!(host_says.effect_of(&c), Effect::ReadOnly);
+        assert!(!host_says.needs_approval(&c));
+        for tag in [json!("mutating"), json!("readonly")] {
+            assert_eq!(host_says.effect_of(&tagged(tag)), Effect::Mutating);
+        }
+        let b = Book::new(vec![], None).unwrap();
+        assert_eq!(b.effect("never-heard-of-it"), Effect::Mutating);
+    }
+
+    // REQ: CAP-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn an_approval_that_lapses_before_the_start_is_refused() {
+        let b = Book::new(vec![cap(false)], None).unwrap();
+        b.submit("m", "run-tests", args("x", "a"), "e1").unwrap();
+        b.decide(&approval_id(&b, "e1"), true).unwrap();
+        assert!(b.may_start("m", "e1").is_ok());
+        lapse(&b, "m/e1");
+        assert_eq!(b.may_start("m", "e1").unwrap_err().0, State::Expired);
+    }
+
+    // REQ: CAP-10 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn a_queued_unattended_call_stops_when_the_opt_out_is_withdrawn() {
+        let b = unattended(vec![cap(false)], None).unwrap();
+        b.submit("m", "run-tests", args("x", "a"), "q1").unwrap();
+        assert!(b.may_start("m", "q1").is_ok());
+        b.set_approval("run-tests", true);
+        assert_eq!(b.may_start("m", "q1").unwrap_err().0, State::Denied);
+    }
+
+    // REQ: CAP-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn a_stored_approval_covers_only_the_arguments_member_and_definition_it_was_made_for() {
+        let dir = std::env::temp_dir().join(format!("playbox-caps-bind-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = dir.join("calls.json");
+        let _ = std::fs::remove_file(&store);
+        let b = Book::new(vec![cap(false)], Some(store.clone())).unwrap();
+        b.submit("m", "run-tests", args("x", "a"), "s1").unwrap();
+        let code = approval_id(&b, "s1");
+        let saved: Value = serde_json::from_slice(&std::fs::read(&store).unwrap()).unwrap();
+        let reopen = |stored: &Value, c: Capability| {
+            std::fs::write(&store, stored.to_string()).unwrap();
+            Book::new(vec![c], Some(store.clone())).unwrap()
+        };
+
+        let same = reopen(&saved, cap(false));
+        assert!(same.decide(&code, true).is_ok(), "a restart keeps it");
+
+        for (field, value) in [
+            ("/0/args/filter", json!("other")),
+            ("/0/member", json!("mallory")),
+            ("/0/approval/expires_ms", json!(u64::MAX)),
+        ] {
+            let mut edited = saved.clone();
+            *edited.pointer_mut(field).unwrap() = value;
+            let b = reopen(&edited, cap(false));
+            assert!(b.decide(&code, true).is_err(), "{field}");
+        }
+
+        let mut other = cap(false);
+        other.argv[1] = "publish".into();
+        let e = reopen(&saved, other).decide(&code, true).unwrap_err();
+        assert!(e.to_string().contains("definition changed"), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // REQ: CAP-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn calls_stored_before_approvals_had_ids_still_load() {
+        let dir = std::env::temp_dir().join(format!("playbox-caps-old-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = dir.join("calls.json");
+        let old = json!([
+            {"id": "p", "member": "m", "name": "run-tests", "args": args("x", "a"), "request_hash": request_hash("run-tests", &args("x", "a")), "state": "awaiting_approval", "created_ms": now_ms(), "outcome": null},
+            {"id": "gone", "member": "m", "name": "removed", "args": {}, "request_hash": "", "state": "awaiting_approval", "created_ms": now_ms()},
+            {"id": "d", "member": "m", "name": "run-tests", "args": args("y", "a"), "request_hash": "", "state": "done", "created_ms": 1},
+        ]);
+        std::fs::write(&store, old.to_string()).unwrap();
+        let b = Book::new(vec![cap(true)], Some(store)).unwrap();
+        assert_eq!(b.view("m", "d").unwrap().state, State::Done);
+        assert_eq!(b.pending().len(), 2);
+        assert_eq!(b.decide(&approval_id(&b, "p"), true).unwrap().1, Next::Run);
+        assert_eq!(b.decide("gone", false).unwrap().0.state, State::Denied);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

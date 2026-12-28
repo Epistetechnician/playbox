@@ -113,7 +113,7 @@ def pending_calls():
                 if not CALL_ID.fullmatch(cid) or not CALL_ID.fullmatch(mem):
                     continue
                 args = {str(k)[:60]: str(v)[:300] for k, v in list((c.get("args") or {}).items())[:12]}
-                out.append({"host": hid, "name": str(rec.get("name") or "room")[:60], "call": f"{mem}/{cid}", "member": mem, "cap": str(c.get("name", ""))[:80],
+                out.append({"host": hid, "name": str(rec.get("name") or "room")[:60], "call": f"{mem}/{cid}" if not re.fullmatch(r"[0-9a-f]{32}", str(c.get("approval_id") or "")) else c["approval_id"], "member": mem, "cap": str(c.get("name", ""))[:80],
                             "args": args, "created_ms": c.get("created_ms")})
         except (OSError, ValueError, AttributeError):
             continue

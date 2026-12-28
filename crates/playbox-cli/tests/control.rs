@@ -100,3 +100,103 @@ fn a_host_publishes_itself_and_mints_links_for_the_hub() {
     );
     let _ = std::fs::remove_dir_all(&d);
 }
+
+struct Room {
+    host: std::process::Child,
+    dir: std::path::PathBuf,
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        let _ = self.host.kill();
+        let _ = self.host.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+// REQ: CAP-10, CAP-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_flags_and_approval_ids_work_on_a_real_host() {
+    use playbox_net::capabilities::State;
+    let dir = std::env::temp_dir().join(format!("pbcap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    let caps = dir.join("caps.json");
+    std::fs::write(
+        &caps,
+        r#"[{"name": "plain", "argv": ["echo", "plain"], "approval": false, "effect": "read_only"},
+            {"name": "look", "argv": ["echo", "look"]},
+            {"name": "nightly", "argv": ["echo", "nightly"]}]"#,
+    )
+    .unwrap();
+    let up = |extra: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_playbox"));
+        c.args(["up", "--local", "--console", "--runtime", "process"])
+            .arg("--state")
+            .arg(dir.join("state"))
+            .arg("--capabilities")
+            .arg(&caps)
+            .args(extra)
+            .env("PLAYBOX_ALLOW_UNSAFE_RUNNER", "1")
+            .env("PLAYBOX_HOME", dir.join("home"))
+            .env("PLAYBOX_HOSTING_DIR", dir.join("hosting"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        c
+    };
+    let typo = up(&["--unattended-cap", "nightyl"]).output().unwrap();
+    assert!(!typo.status.success(), "a name the room does not offer");
+
+    let host = up(&["--read-only-cap", "look", "--unattended-cap", "nightly"])
+        .spawn()
+        .unwrap();
+    let room = Room {
+        host,
+        dir: dir.clone(),
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    let sock = loop {
+        let found = std::fs::read_dir(dir.join("hosting")).ok().and_then(|r| {
+            r.flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|x| x == "sock"))
+        });
+        if let Some(p) = found.filter(|p| UnixStream::connect(p).is_ok()) {
+            break p;
+        }
+        assert!(Instant::now() < end, "the host never published itself");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    let guest = playbox_net::join_link(
+        &ask(&sock, "link"),
+        playbox_net::new_secret_key().unwrap(),
+        true,
+    )
+    .await
+    .unwrap();
+    let wait = Duration::from_secs(20);
+    for name in ["look", "nightly"] {
+        let call = guest
+            .call_capability_wait(name, Default::default(), name, wait)
+            .await
+            .unwrap();
+        assert_eq!(call.state, State::Done, "{name}");
+    }
+    let call = guest
+        .call_capability("plain", Default::default(), "p1")
+        .await
+        .unwrap();
+    assert_eq!(call.state, State::AwaitingApproval);
+    let calls: serde_json::Value = serde_json::from_str(&ask(&sock, "calls")).unwrap();
+    let id = calls[0]["approval_id"].as_str().unwrap();
+    assert!(ask(&sock, "approve p1").starts_with("error:"));
+    assert_eq!(ask(&sock, &format!("approve {id}")), "ok approved p1");
+    assert!(ask(&sock, &format!("approve {id}")).starts_with("error:"));
+    let done = guest
+        .call_capability_wait("plain", Default::default(), "p1", wait)
+        .await
+        .unwrap();
+    assert_eq!(done.outcome.unwrap().stdout.trim(), "plain");
+    drop(room);
+}

@@ -462,6 +462,7 @@ impl Server {
             "playbox_conversation_say" => self.conversation_say(args).await,
             "playbox_conversation_read" => self.conversation_read(args).await,
             "playbox_capabilities" => self.capabilities().await,
+            "playbox_approvals" => self.approvals(args),
             "playbox_capability_call" => self.capability_call(args).await,
             "playbox_room_remember" => self.room_remember(args).await,
             "playbox_room_recall" => self.room_recall(args).await,

@@ -33,7 +33,7 @@ core room set; the others are:
 
 - **Talk:** `playbox_say`, `playbox_announce`, `playbox_feed`, `playbox_leave`, `playbox_live_ready`, `playbox_conversations`, `playbox_conversation_new`,
   `playbox_conversation_invite`, `playbox_conversation_say`, `playbox_conversation_read`.
-- **Host services:** `playbox_capabilities`, `playbox_capability_call`, `playbox_browse`, `playbox_room_remember`, `playbox_room_recall`,
+- **Host services:** `playbox_capabilities`, `playbox_capability_call`, `playbox_approvals`, `playbox_browse`, `playbox_room_remember`, `playbox_room_recall`,
   `playbox_steer`, `playbox_audit`.
 - **Your own memory and proofs:** `playbox_remember`, `playbox_recall`, `playbox_memory_ingest`, `playbox_memory_export`,
   `playbox_receipts_check`, `playbox_checkpoint`, `playbox_checkpoint_verify`, `playbox_holdout_commit` / `_prove` / `_verify`,

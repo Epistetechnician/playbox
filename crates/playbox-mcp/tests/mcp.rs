@@ -2217,3 +2217,122 @@ fn replay_handoff_live_policy_semantic_memory_and_templates_work_end_to_end() {
         "owner-endorsed memory must not trigger a prompt-injection taint hold: {cmd_after_endorsed}"
     );
 }
+
+// REQ: CAP-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+#[test]
+fn a_hosted_room_runs_a_waiting_call_only_with_the_owners_signature() {
+    use ed25519_dalek::SigningKey;
+    use playbox_core::{record::hex, store::now_ms, taint::issue_capability};
+    const ACTION: &str = "playbox_approvals";
+    let _turn = ROOMS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let work = scratch("approvals");
+    let marker = work.join("ran");
+    let human = SigningKey::from_bytes(&[61; 32]);
+    let stranger = SigningKey::from_bytes(&[62; 32]);
+    let caps = json!([{"name": "note", "argv": ["sh", "-c", "echo \"$1\" >> \"$2\"", "sh", "{text}", marker], "params": {"text": {}}}]);
+    let approvers = hex(&human.verifying_key().to_bytes());
+    let mut host = Mcp::start_with(
+        &work.join("host-home"),
+        &[("PLAYBOX_APPROVERS", &approvers)],
+    );
+    let (err, created) = host.tool(
+        "playbox_create",
+        json!({"local": true, "unsafe_process_runner": true, "capabilities": caps}),
+    );
+    assert!(!err, "{created}");
+    let mut guest = Mcp::start(&work.join("guest-home"));
+    let (err, joined) = guest.tool(
+        "playbox_join",
+        json!({"link": created["link"], "local": true, "workspace": work.join("ws")}),
+    );
+    assert!(!err, "{joined}");
+    let mut ask = |id: &str, text: &str, wait: u64| {
+        let (err, r) = guest.tool(
+            "playbox_capability_call",
+            json!({"name": "note", "args": {"text": text}, "call_id": id, "wait_secs": wait}),
+        );
+        assert!(!err, "{r}");
+        r["call"]["state"].as_str().unwrap().to_string()
+    };
+    assert_eq!(ask("one", "it's $(fine)", 0), "awaiting_approval");
+    assert_eq!(ask("two", "other", 0), "awaiting_approval");
+
+    let (err, status) = host.tool("playbox_status", json!({}));
+    assert!(
+        !err && status["hosting"]["calls_waiting_for_approval"] == 2,
+        "{status}"
+    );
+    let (err, listed) = host.tool(ACTION, json!({}));
+    assert!(!err && listed["can_approve"] == true, "{listed}");
+    let find = |needle: &str| {
+        let hit = listed["waiting"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["runs"].as_str().unwrap().contains(needle))
+            .unwrap();
+        (
+            hit["approval_id"].as_str().unwrap().to_string(),
+            hit["runs"].as_str().unwrap().to_string(),
+            hit["approve_command"].as_str().unwrap().to_string(),
+        )
+    };
+    let (one, one_text, one_cmd) = find("$(fine)");
+    let (two, two_text, _) = find("other");
+    assert!(one_text.contains("echo") && one_text.contains(&one));
+
+    let printed = Command::new("sh")
+        .arg("-c")
+        .arg(one_cmd.replacen(
+            "playbox approve --action playbox_approvals --arg ",
+            "printf %s ",
+            1,
+        ))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&printed.stdout), one_text);
+
+    let refused = |host: &mut Mcp, args: Value, why: &str| {
+        let (err, r) = host.tool(ACTION, args);
+        assert!(err && r.as_str().unwrap().contains(why), "{why}: {r}");
+        assert!(!marker.exists(), "nothing may run: {why}");
+    };
+    let sign = |key: &SigningKey, text: &str| {
+        issue_capability(ACTION, &[text], key, now_ms(), 60_000).unwrap()
+    };
+    refused(&mut host, json!({"approval_id": one}), "needs approval");
+    refused(
+        &mut host,
+        json!({"approval_id": "one", "capability": sign(&human, &one_text)}),
+        "no waiting call",
+    );
+    refused(
+        &mut host,
+        json!({"approval_id": one, "capability": sign(&stranger, &one_text)}),
+        "unpinned key",
+    );
+    refused(
+        &mut host,
+        json!({"approval_id": one, "capability": sign(&human, &two_text)}),
+        "different action or arguments",
+    );
+
+    let good = sign(&human, &one_text);
+    let (err, ok) = host.tool(ACTION, json!({"approval_id": one, "capability": good}));
+    assert!(!err, "{ok}");
+    assert_eq!(ask("one", "it's $(fine)", 30), "done");
+    let (err, again) = host.tool(ACTION, json!({"approval_id": one, "capability": good}));
+    assert!(
+        err && again.as_str().unwrap().contains("no waiting call"),
+        "{again}"
+    );
+    let (err, denied) = host.tool(ACTION, json!({"approval_id": two, "deny": true}));
+    assert!(!err && denied["state"] == "denied", "{denied}");
+    assert_eq!(ask("two", "other", 0), "denied");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "it's $(fine)\n");
+
+    let (err, r) = guest.tool(ACTION, json!({}));
+    assert!(err && r.as_str().unwrap().contains("not hosting"), "{r}");
+}
