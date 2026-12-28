@@ -663,6 +663,7 @@ impl Server {
                 "host_id": h.endpoint_id().to_string(),
                 "revocations": h.revocation_notices().len(),
                 "policy": h.policy_snapshot(),
+                "calls_waiting_for_approval": h.pending_calls().len(),
             })
         });
         let guest = self.client.as_ref().map(|_| {

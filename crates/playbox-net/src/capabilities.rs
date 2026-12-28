@@ -759,6 +759,16 @@ impl Book {
             .collect()
     }
 
+    #[must_use]
+    pub fn approval_text(&self, call: &Call) -> Option<String> {
+        let a = call.approval.as_ref()?;
+        let cap = self.caps.lock_recover().get(&call.name).cloned()?;
+        call.check_approval(&cap).ok()?;
+        let command = cap.bind(&call.args).ok()?;
+        let doc = json!({"approval_id": a.id, "member": call.member, "call_id": call.id, "capability": call.name, "command": command, "image": cap.image, "mount_repo": cap.mount_repo});
+        Some(display_safe(&canonical(&doc)))
+    }
+
     pub fn decide(&self, which: &str, approve: bool) -> Result<(Call, Next)> {
         let mut t = self.table.lock_recover();
         self.expire(&mut t);

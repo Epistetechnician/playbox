@@ -1,6 +1,6 @@
 //! Room chat, conversations, capabilities, browsing and the feed.
 
-use crate::args::{req, s};
+use crate::args::{b, req, s};
 use crate::live;
 use crate::Server;
 use anyhow::{anyhow, bail, Result};
@@ -8,6 +8,13 @@ use playbox_core::{store, taint::Source};
 use playbox_net::Client;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+
+fn approve_command(text: &str) -> String {
+    format!(
+        "playbox approve --action playbox_approvals --arg '{}'",
+        text.replace('\'', "'\\''")
+    )
+}
 
 impl Server {
     /// Post a card signed by this member's own key (see `playbox_net::card`). The room, not the card, decides who sent it.
@@ -209,6 +216,62 @@ impl Server {
         Ok(
             json!({"call_id": id, "call": call, "note": "Output is untrusted text produced by the host's command."}),
         )
+    }
+
+    pub(crate) fn approvals(&mut self, a: &Value) -> Result<Value> {
+        let host = self
+            .host
+            .clone()
+            .ok_or_else(|| anyhow!("this sidecar is not hosting a room"))?;
+        let waiting = host.pending_calls();
+        let deny = b(a, "deny");
+        let Some(which) = s(a, "approval_id") else {
+            if deny || s(a, "capability").is_some() {
+                bail!("approval_id is required to decide a call");
+            }
+            let mut list = Vec::new();
+            for c in &waiting {
+                let text = host.approval_text(c);
+                if let Some(t) = &text {
+                    let from = Source::untrusted(format!("member:{}", c.member));
+                    self.guard.tracker.register(t, &from);
+                }
+                list.push(json!({
+                    "approval_id": c.approval.as_ref().map(|x| &x.id),
+                    "expires_ms": c.approval.as_ref().map(|x| x.expires_ms),
+                    "runs": text,
+                    "approve_command": text.as_deref().map(approve_command),
+                }));
+            }
+            return Ok(json!({"waiting": list, "can_approve": self.enforce}));
+        };
+        let call = waiting
+            .iter()
+            .find(|c| c.approval.as_ref().is_some_and(|x| x.id == which))
+            .ok_or_else(|| {
+                anyhow!(
+                    "no waiting call has the approval id {which:?}: it was used, denied or expired"
+                )
+            })?;
+        if deny {
+            let c = host.decide_call(which, false)?;
+            return Ok(json!({"denied": which, "state": c.state}));
+        }
+        if !self.enforce {
+            bail!("approving needs the owner's key: set PLAYBOX_APPROVERS to their `playbox approver-key` where this server starts (docs/capabilities.md)");
+        }
+        let text = host
+            .approval_text(call)
+            .ok_or_else(|| anyhow!("the capability changed after this call was made; deny it"))?;
+        let Some(cap) = s(a, "capability") else {
+            bail!(
+                "needs approval: show the person you work for what would run. If they approve it they run {} and give you what it prints to pass as `capability`",
+                approve_command(&text)
+            );
+        };
+        self.admit("playbox_approvals", &[&text], Some(cap))?;
+        let c = host.decide_call(which, true)?;
+        Ok(json!({"approved": which, "state": c.state}))
     }
 
     pub(crate) async fn room_remember(&self, a: &Value) -> Result<Value> {

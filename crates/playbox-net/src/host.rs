@@ -945,6 +945,11 @@ impl Host {
         self.caps.book.pending()
     }
 
+    #[must_use]
+    pub fn approval_text(&self, call: &capabilities::Call) -> Option<String> {
+        self.caps.book.approval_text(call)
+    }
+
     pub fn decide_call(&self, which: &str, approve: bool) -> Result<capabilities::Call> {
         self.caps.decide(which, approve)
     }

@@ -227,6 +227,7 @@ impl Policy {
             .rule("playbox_revoke", Effect::Write, Trust::Trusted)
             .rule("playbox_delegate", Effect::Exec, Trust::Trusted)
             .rule("playbox_capability_call", Effect::Exec, Trust::Trusted)
+            .rule("playbox_approvals", Effect::Exec, Trust::Trusted)
             .rule("playbox_browse", Effect::Exec, Trust::Trusted)
             .rule("shell", Effect::Exec, Trust::Trusted)
             .rule("git_merge_main", Effect::Write, Trust::Trusted)
