@@ -3591,6 +3591,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "playbox-rooms"
+version = "0.4.8"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "blake3",
+ "ed25519-dalek",
+ "playbox-net",
+ "playbox-runner",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "playbox-runner"
 version = "0.4.8"
 dependencies = [
