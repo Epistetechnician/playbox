@@ -202,9 +202,20 @@ async fn task_limits_are_enforced_not_clamped() {
         .is_err());
     assert!(c2.run_task("main", TaskSpec::new(&["sh"])).await.is_err());
 
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(b"playbox/argv/v1\0sh\0-c\0true");
-    let expected_hash = hasher.finalize().to_hex().to_string();
+    let lp_hash = |cmd: &str, args: &[&str]| {
+        let mut h = blake3::Hasher::new();
+        h.update(b"playbox/argv/v2\0");
+        h.update(&(cmd.len() as u64).to_le_bytes());
+        h.update(cmd.as_bytes());
+        h.update(&(args.len() as u64).to_le_bytes());
+        for a in args {
+            h.update(&(a.len() as u64).to_le_bytes());
+            h.update(a.as_bytes());
+        }
+        h.finalize().to_hex().to_string()
+    };
+    assert_ne!(lp_hash("sh", &["a\0b", "c"]), lp_hash("sh", &["a", "b\0c"]));
+    let expected_hash = lp_hash("sh", &["-c", "true"]);
     c2.attenuate(&format!(r#"check if req_argv_hash("{expected_hash}");"#))
         .unwrap();
     assert!(c2
@@ -213,6 +224,18 @@ async fn task_limits_are_enforced_not_clamped() {
         .is_ok());
     assert!(c2
         .run_task("main", TaskSpec::new(&["sh", "-c", "false"]))
+        .await
+        .is_err());
+
+    let (_host3, link3) = room("argc-zero", |_| {}).await;
+    let c3 = join_link(&link3, new_secret_key().unwrap(), true)
+        .await
+        .unwrap();
+    c3.attenuate(r#"check if req_cmd("true"), req_argc(0);"#)
+        .unwrap();
+    assert!(c3.run_task("main", TaskSpec::new(&["true"])).await.is_ok());
+    assert!(c3
+        .run_task("main", TaskSpec::new(&["true", "extra"]))
         .await
         .is_err());
 }

@@ -288,6 +288,36 @@ class WitnessTests(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_ack_rejects_rewrite_and_append_and_deleted_anchor(self):
+        import importlib.util, shutil, tempfile
+        root = os.path.join(os.path.dirname(__file__), "..")
+        spec = importlib.util.spec_from_file_location("pbwitness_grow", os.path.join(root, "__init__.py"),
+                                                      submodule_search_locations=[root])
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["pbwitness_grow"] = mod
+        spec.loader.exec_module(mod)
+        tmp = tempfile.mkdtemp(prefix="pb-ack-grow-")
+        try:
+            from pathlib import Path
+            home = Path(tmp)
+            log = home / "history" / "s.log"
+            log.parent.mkdir(parents=True)
+            log.write_text('{"seq":1}\n', encoding="utf-8")
+            self.assertTrue(mod._check_and_advance_ack(home, log, before_size=0, before_hash=""))
+            log.write_text('{"seq":9}\n{"seq":2,"pad":"extra"}\n', encoding="utf-8")
+            b, h = mod._tail_digest(log)
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":3}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b, before_hash=h))
+            log.write_text('{"seq":1}\n', encoding="utf-8")
+            b, h = mod._tail_digest(log)
+            (home / "witness" / "ack.json").unlink()
+            with log.open("a", encoding="utf-8") as fh:
+                fh.write('{"seq":4}\n')
+            self.assertFalse(mod._check_and_advance_ack(home, log, before_size=b, before_hash=h))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_strict_mode_freezes_writes_when_record_broken(self):
         health = {"ok": True}
         w = Witness(self.log.append, record_health=lambda: health["ok"])

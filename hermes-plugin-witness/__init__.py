@@ -21,24 +21,41 @@ def _child_env(home):
 
 
 _RECORD_OK = {"ok": True}
+_ACK_SEEDED = {"seeded": False}
 
 
-def _tail_digest(path: Path) -> tuple[int, str]:
-    """Return (file_size, sha256_of_last_nonempty_line) without reading unbounded memory."""
+def _stream_prefix_sha256(path: Path, end_offset: int) -> str:
+    """Compute SHA-256 over exact bytes [0, end_offset) in bounded chunks."""
+    h = hashlib.sha256()
+    remaining = end_offset
+    with path.open("rb") as fh:
+        while remaining > 0:
+            chunk = fh.read(min(65536, remaining))
+            if not chunk:
+                break
+            h.update(chunk)
+            remaining -= len(chunk)
+    return h.hexdigest()
+
+
+def _tail_digest(path: Path, end_offset: int | None = None) -> tuple[int, str]:
+    """Return (file_size, sha256_of_last_nonempty_line_before_end_offset)."""
     if not path.exists():
         return 0, ""
     size = path.stat().st_size
-    if size == 0:
-        return 0, ""
+    limit = size if end_offset is None else min(size, end_offset)
+    if limit <= 0:
+        return size, ""
     with path.open("rb") as fh:
-        fh.seek(max(0, size - 16384))
-        lines = [ln for ln in fh.read().splitlines() if ln.strip()]
+        fh.seek(max(0, limit - 16384))
+        lines = [ln for ln in fh.read(min(16384, limit)).splitlines() if ln.strip()]
     tail = lines[-1] if lines else b""
     return size, hashlib.sha256(tail).hexdigest()
 
 
 def _check_and_advance_ack(home: Path, log_path: Path, *, before_size: int, before_hash: str) -> bool:
-    """Anti-RID tamper check: verify the session log never shrank and its prior head hash held."""
+    """Anti-RID tamper check: verify the session log never shrank, its prior prefix hash held
+    (even when the log grew between calls), and an active ack anchor was not deleted."""
     ack_dir = home / "witness"
     ack_path = ack_dir / "ack.json"
     try:
@@ -46,21 +63,35 @@ def _check_and_advance_ack(home: Path, log_path: Path, *, before_size: int, befo
             prev = json.loads(ack_path.read_text(encoding="utf-8"))
             prev_size = int(prev.get("log_bytes", 0))
             prev_hash = str(prev.get("head_sha256", ""))
+            prev_prefix = str(prev.get("prefix_sha256", ""))
             if before_size < prev_size:
                 return False
-            if prev_size > 0 and before_size == prev_size and before_hash != prev_hash:
-                return False
+            if prev_size > 0:
+                _, at_prev_hash = _tail_digest(log_path, end_offset=prev_size)
+                if at_prev_hash != prev_hash:
+                    return False
+                if prev_prefix and _stream_prefix_sha256(log_path, prev_size) != prev_prefix:
+                    return False
+        elif _ACK_SEEDED.get("seeded") and before_size > 0:
+            return False
         after_size, after_hash = _tail_digest(log_path)
         if after_size <= before_size and after_hash == before_hash:
             return False
+        after_prefix = _stream_prefix_sha256(log_path, after_size)
         ack_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = ack_path.with_suffix(".tmp")
         tmp.write_text(
-            json.dumps({"log_bytes": after_size, "head_sha256": after_hash, "ts": int(time.time() * 1000)}),
+            json.dumps({
+                "log_bytes": after_size,
+                "head_sha256": after_hash,
+                "prefix_sha256": after_prefix,
+                "ts": int(time.time() * 1000),
+            }),
             encoding="utf-8",
         )
         os.chmod(tmp, 0o600)
         os.replace(tmp, ack_path)
+        _ACK_SEEDED["seeded"] = True
         return True
     except (OSError, ValueError, TypeError):
         return False
