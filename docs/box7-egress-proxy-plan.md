@@ -23,7 +23,7 @@ A host-side **reverse proxy with named upstreams**, one per task, on a loopback 
 
 1. `krun.rs` `run`: start the proxy before the helper, pass `--env NAME=value` (new helper flag; the helper builds an explicit `envp`, `playbox-krun-helper.rs:114`), drop the proxy when the task ends.
 2. Linux `--confine`: `netpolicy.rs` always rejects `127.0.0.0/8`; add an accept for exactly `127.0.0.1:PORT` ahead of that rule, with a unit test on the rule text like the existing ones.
-3. A task with `egress` and no `network` needs the guest to reach host loopback; under TSI that works but also exposes the host's loopback. Until BOX-7's "replaces TSI" half exists, refuse this combination off `--confine` unless `PLAYBOX_ALLOW_UNFILTERED_NETWORK` is set, matching decision 42.
+3. A task with `egress` and no `network` needs the guest to reach host loopback; under TSI that works but also exposes the host's loopback. Until BOX-7's "replaces TSI" half exists, (done on macOS: the helper runs under Seatbelt, see [libkrun.md](libkrun.md#egress-on-macos)) refuse this combination off `--confine` unless `PLAYBOX_ALLOW_UNFILTERED_NETWORK` is set, matching decision 42.
 
 ## Tests
 

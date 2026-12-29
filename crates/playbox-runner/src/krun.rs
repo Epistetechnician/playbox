@@ -65,8 +65,32 @@ fn unfiltered_network_refusal(
 ) -> Option<&'static str> {
     (wants_network && !filtered && !owner_opted_in).then_some(
         "this libkrun host cannot filter a guest's network (TSI reaches the host's loopback, LAN and metadata service); \
-         run tasks without a network, use a confined Linux host, or set PLAYBOX_ALLOW_UNFILTERED_NETWORK=1 on the host",
+         run tasks without a network, ask only for egress upstreams on macOS, use a confined Linux host, or set \
+         PLAYBOX_ALLOW_UNFILTERED_NETWORK=1 on the host",
     )
+}
+
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+fn seatbelt_filters(macos: bool, spec: &TaskSpec) -> bool {
+    macos && !spec.network && !spec.egress.is_empty()
+}
+
+/// Why and what this covers: https://github.com/Epistetechnician/playbox/blob/main/docs/libkrun.md#egress-on-macos
+fn seatbelt_profile(port: u16) -> String {
+    format!(
+        "(version 1)(allow default)(deny network*)\
+         (allow network-outbound (remote tcp4 \"localhost:{port}\"))"
+    )
+}
+
+fn helper_command(helper: &Path, proxy_port: Option<u16>) -> Command {
+    let Some(port) = proxy_port else {
+        return Command::new(helper);
+    };
+    let mut cmd = Command::new(SANDBOX_EXEC);
+    cmd.arg("-p").arg(seatbelt_profile(port)).arg(helper);
+    cmd
 }
 
 fn playbox_home() -> PathBuf {
@@ -330,6 +354,19 @@ impl Runner for KrunRunner {
             let c = c.clone();
             tokio::task::spawn_blocking(move || c.preflight()).await??;
         }
+        if cfg!(target_os = "macos") && self.egress.is_some() {
+            let out = helper_command(Path::new("/usr/bin/true"), Some(1))
+                .stdin(Stdio::null())
+                .output()
+                .await
+                .with_context(|| format!("starting {SANDBOX_EXEC}"))?;
+            if !out.status.success() {
+                bail!(
+                    "this host cannot apply the egress network filter: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+            }
+        }
         let image = self
             .policy
             .allowed_images
@@ -384,10 +421,11 @@ impl Runner for KrunRunner {
         let filtered = self.confine.is_some();
         #[cfg(not(target_os = "linux"))]
         let filtered = false;
+        let seatbelt = seatbelt_filters(cfg!(target_os = "macos"), spec);
         let wants_tsi = spec.network || !spec.egress.is_empty();
         if let Some(why) = unfiltered_network_refusal(
             wants_tsi,
-            filtered,
+            filtered || seatbelt,
             crate::env_opt_in("PLAYBOX_ALLOW_UNFILTERED_NETWORK"),
         ) {
             bail!(why);
@@ -428,7 +466,8 @@ impl Runner for KrunRunner {
 
         let vcpus = (spec.cpus.ceil() as u32).clamp(1, MAX_VCPUS);
         let mem = spec.mem_mib.max(MIN_MEM_MIB);
-        let mut cmd = Command::new(&self.helper);
+        let proxy_port = egress_proxy.as_ref().map(super::egress::Proxy::port);
+        let mut cmd = helper_command(&self.helper, proxy_port.filter(|_| seatbelt));
         cmd.arg("--root")
             .arg(&clone)
             .arg("--workspace")
@@ -441,8 +480,6 @@ impl Runner for KrunRunner {
             // Mount staged egress env vars via virtiofs rather than helper argv or libkrun envp (which leaks into /proc/cmdline).
             cmd.arg("--env-dir").arg(env.path());
         }
-        #[cfg(target_os = "linux")]
-        let egress_port = egress_proxy.as_ref().map(super::egress::Proxy::port);
         // Held until the task ends: dropping it kills the cgroup and removes the network chain.
         #[cfg(target_os = "linux")]
         let _guard = match &self.confine {
@@ -456,7 +493,7 @@ impl Runner for KrunRunner {
                     staged_env.as_ref().map(StagedEnv::path),
                     vcpus,
                     mem,
-                    egress_port,
+                    proxy_port,
                     &mut cmd,
                 )
                 .await
@@ -679,7 +716,10 @@ impl Drop for StagedEnv {
 
 #[cfg(test)]
 mod tests {
-    use super::{unfiltered_network_refusal as refusal, KrunRunner, SandboxPolicy, StagedEnv};
+    use super::{
+        seatbelt_filters, unfiltered_network_refusal as refusal, KrunRunner, SandboxPolicy,
+        StagedEnv, TaskSpec,
+    };
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -690,6 +730,72 @@ mod tests {
         assert!(refusal(true, false, true).is_none());
         assert!(refusal(true, true, false).is_none());
         assert!(refusal(false, false, false).is_none());
+    }
+
+    // REQ: BOX-5, BOX-7 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn seatbelt_covers_only_macos_tasks_that_want_egress_and_no_general_network() {
+        let egress = TaskSpec {
+            egress: vec!["model".into()],
+            ..TaskSpec::new(&["true"])
+        };
+        let both = TaskSpec {
+            network: true,
+            ..egress.clone()
+        };
+        assert!(seatbelt_filters(true, &egress));
+        assert!(!seatbelt_filters(false, &egress));
+        assert!(!seatbelt_filters(true, &both));
+        assert!(!seatbelt_filters(true, &TaskSpec::new(&["true"])));
+    }
+
+    // REQ: BOX-7 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_seatbelt_profile_allows_the_proxy_port_and_nothing_else() {
+        use std::net::{TcpListener, UdpSocket};
+        use std::os::unix::net::UnixListener;
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let other = TcpListener::bind("127.0.0.1:0").unwrap();
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        udp.set_nonblocking(true).unwrap();
+        let sock = std::env::temp_dir().join(format!("pbx-sb-{}", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let unix_listener = UnixListener::bind(&sock).unwrap();
+        std::thread::spawn(move || unix_listener.incoming().for_each(drop));
+        let port = proxy.local_addr().unwrap().port();
+        let same_port_v6 = TcpListener::bind(("::1", port));
+        let nc = |allowed: Option<u16>, args: Vec<String>| async move {
+            super::helper_command(std::path::Path::new("/usr/bin/nc"), allowed)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .await
+                .unwrap()
+                .status
+                .success()
+        };
+        let tcp = |host: &str, p: u16| vec!["-z".into(), "-w2".into(), host.into(), p.to_string()];
+        let other_port = other.local_addr().unwrap().port();
+        let unix = vec!["-U".to_string(), sock.display().to_string()];
+
+        assert!(nc(None, tcp("127.0.0.1", other_port)).await);
+        assert!(nc(None, unix.clone()).await);
+        assert!(nc(Some(port), tcp("127.0.0.1", port)).await);
+        assert!(!nc(Some(port), tcp("127.0.0.1", other_port)).await);
+        assert!(!nc(Some(port), unix).await);
+        if same_port_v6.is_ok() {
+            assert!(nc(None, tcp("::1", port)).await);
+            assert!(!nc(Some(port), tcp("::1", port)).await);
+        }
+        let udp_port = udp.local_addr().unwrap().port();
+        let mut datagram = tcp("127.0.0.1", udp_port);
+        datagram.insert(0, "-u".into());
+        nc(Some(port), datagram.clone()).await;
+        assert!(udp.recv(&mut [0u8; 8]).is_err());
+        nc(None, datagram).await;
+        assert!(udp.recv(&mut [0u8; 8]).is_ok());
+        let _ = std::fs::remove_file(&sock);
     }
 
     #[test]

@@ -39,7 +39,7 @@ copy (`PLAYBOX_KRUN_HELPER`, `~/.cargo/bin`, PATH) over a freshly built one besi
 | | libkrun runner |
 |---|---|
 | Network | **Off by default and really off**: the VM gets no vsock device, so no network of any kind ("Network unreachable"). |
-| Network on (grant allows it and the task asks) | libkrun's TSI gives the guest the host's network access with **no public-address filtering**: the guest can reach the host's loopback and LAN. Not tested further. Leave network off on hosts that matter. After 0.3.2 (unreleased) the runner refuses a network request on a host that cannot filter it, unless `PLAYBOX_ALLOW_UNFILTERED_NETWORK` is set (decision 42). |
+| Network on (grant allows it and the task asks) | libkrun's TSI gives the guest the host's network access with **no public-address filtering**: the guest can reach the host's loopback and LAN. Not tested further. Leave network off on hosts that matter. After 0.3.2 (unreleased) the runner refuses a network request on a host that cannot filter it, unless `PLAYBOX_ALLOW_UNFILTERED_NETWORK` is set (decision 42). A task that asks only for egress upstreams is filtered on macOS ([below](#egress-on-macos)). |
 | Names | A guest with a network gets `/etc/hosts` (host list: the pinned addresses) or `/etc/resolv.conf` (open network: the host's resolvers it may reach, else 1.1.1.1 and 9.9.9.9; `PLAYBOX_GUEST_DNS` overrides). Decision 44. |
 | CPU / memory | vCPUs = ceil(cpus), 1-8; RAM = `mem_mib`, at least 128. |
 | Disk | The workspace share and a clone of the image; no quota. |
@@ -76,6 +76,22 @@ Tested on Linux in CI (job `confine`, as root and rootless): the jail's view, th
 real kernel. A real libkrun VM under all of it has run by hand on nested arm64 KVM (`tests/confine_guest.rs`, [tested-on.md](tested-on.md)), not in CI. If it fails on another host, the most likely cause is the
 jail missing a path libkrun opens, or the filter denying a call it makes; the helper reports the failing step, and
 `PLAYBOX_CONFINE_SECCOMP=off` / `--no-seccomp` separates the two.
+
+## Egress on macOS
+
+A task that asks only for named egress upstreams (`TaskSpec.egress`, `--allow-egress`) runs on macOS without
+`PLAYBOX_ALLOW_UNFILTERED_NETWORK`. TSI opens the guest's connections from the helper process, so the runner starts the helper under a
+Seatbelt profile (`/usr/bin/sandbox-exec`) that denies all network use except TCP to the task's own proxy port on `127.0.0.1`. The guest
+reaches the `BOX-7` proxy and nothing else: no other loopback port, LAN, internet, UDP or DNS, host Unix socket, or inbound connection.
+The macOS kernel enforces this on the helper, so it still holds if a guest takes over the helper. If the profile cannot be applied, the
+helper does not start, and a host with egress upstreams configured refuses to start.
+
+What it does not cover:
+
+- **General network access.** Seatbelt can name a loopback port but no other address, so `network: true` and host lists are still refused.
+- **Files.** The profile limits the network only. A compromised helper could still read what the host user can.
+- **Nesting.** macOS does not nest these profiles, so a host already running inside one cannot start such a task.
+- **Apple's support.** `sandbox-exec` is marked deprecated. If Apple removes it, these tasks stop working rather than run unfiltered.
 
 ### Secrets
 
