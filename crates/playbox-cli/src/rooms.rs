@@ -54,6 +54,9 @@ pub async fn up(a: UpArgs) -> Result<()> {
     let has_steer = a.steer_store.is_some();
     let secrets = playbox_runner::secrets::SecretStore::from_env();
     check_allowed_secrets(&secrets, &a.allow_secret)?;
+    if a.canary.as_deref().is_some_and(|n| secrets.has(n)) {
+        bail!("--canary must not be the name of a real secret");
+    }
     let egress_cfg = match &a.egress {
         None => None,
         Some(file) => Some(playbox_runner::egress::EgressConfig::load(
@@ -228,6 +231,10 @@ pub async fn up(a: UpArgs) -> Result<()> {
             }
             l
         },
+        canary: a.canary.clone().map(|name| playbox_net::CanaryConfig {
+            name,
+            key_file: None,
+        }),
         grant_ttl: a.grant_ttl.map(std::time::Duration::from_secs),
         min_guest_tier: a
             .min_guest_tier

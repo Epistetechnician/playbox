@@ -58,6 +58,8 @@ pub struct HostConfig {
     pub limits: Limits,
     /// How long member grants last. Defaults to one hour.
     pub grant_ttl: Option<Duration>,
+    /// https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md
+    pub canary: Option<CanaryConfig>,
     /// Versioned workspaces. When set, `RunTask` runs against the workspace branch named by `base`:
     /// each member gets a branch `members/<id>` forked from it, and every task becomes one commit
     /// there (readable through this handle). Tasks serialise on this lock. Takes precedence over `repo`.
@@ -125,6 +127,7 @@ impl Default for HostConfig {
             runner: None,
             limits: Limits::default(),
             grant_ttl: None,
+            canary: None,
             workspace: None,
             platform: None,
             steer: None,
@@ -149,6 +152,12 @@ impl Default for HostConfig {
             budget: crate::manifest::BudgetPolicy::default(),
         }
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct CanaryConfig {
+    pub name: String,
+    pub key_file: Option<PathBuf>,
 }
 
 /// Where a host's authority comes from.
@@ -260,6 +269,10 @@ impl Host {
         let state = State::load(&dir.join("state.json"))?;
         let mut cfg = cfg;
         cfg.audit_log.get_or_insert_with(|| dir.join("audit.log"));
+        if let Some(c) = &mut cfg.canary {
+            c.key_file
+                .get_or_insert_with(|| dir.join(crate::canary::KEY_FILE));
+        }
         cfg.latent
             .store
             .get_or_insert_with(|| dir.join("latent.json"));
@@ -298,6 +311,10 @@ impl Host {
         let state = State::load(&dir.join("state.json"))?;
         let mut cfg = cfg;
         cfg.audit_log.get_or_insert_with(|| dir.join("audit.log"));
+        if let Some(c) = &mut cfg.canary {
+            c.key_file
+                .get_or_insert_with(|| dir.join(crate::canary::KEY_FILE));
+        }
         cfg.latent
             .store
             .get_or_insert_with(|| dir.join("latent.json"));
@@ -348,6 +365,22 @@ impl Host {
             }
             st.check_against(&cfg.limits)?;
         }
+        let canary_key = match &cfg.canary {
+            None => None,
+            Some(c) => {
+                if !cfg.runner.as_ref().is_some_and(|r| r.plants_canaries()) {
+                    bail!("canaries need the docker or libkrun runner");
+                }
+                if cfg.limits.allowed_secrets.contains(&c.name) {
+                    bail!("the canary name {:?} is also an allowed secret", c.name);
+                }
+                let file = c
+                    .key_file
+                    .as_ref()
+                    .context("canaries need a state directory")?;
+                Some((c.name.clone(), load_or_create_seed(file)?))
+            }
+        };
         let attest_key = Arc::new(SigningKey::from_bytes(&secret.to_bytes()));
         let audit = Arc::new(
             match &cfg.audit_log {
@@ -377,6 +410,11 @@ impl Host {
                 "min_guest_tier": cfg.min_guest_tier.map(|t| t.to_string()),
             }),
         );
+        let canaries = canary_key
+            .map(|(name, key)| {
+                crate::canary::Canaries::open(&name, key, audit.clone()).map(Arc::new)
+            })
+            .transpose()?;
         let measurements = Arc::new(attest::measure_self(
             cfg.runner.as_ref().map_or("none", |r| r.name()),
             &format!(
@@ -504,6 +542,7 @@ impl Host {
             convs: Arc::new(conversations::Book::new(cfg.conversations_store.clone())?),
             leases: Arc::new(leases::LeaseBook::open(cfg.leases_store.clone())?),
             sessions: sessions.clone(),
+            canaries,
             cfg,
         };
         let sync = revoke::SyncHandler::new(state.clone(), repl.allowed.clone());

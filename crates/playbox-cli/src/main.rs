@@ -233,6 +233,11 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }),
         Cmd::Review { repo, action, into } => trust::review_cmd(&repo, &action, into).await,
         Cmd::Audit { file, tail } => trust::audit_cmd(&file, tail),
+        Cmd::CanaryTrace {
+            file,
+            state,
+            audit_log,
+        } => trust::canary_trace(file.as_deref(), &state, audit_log.as_deref()),
         Cmd::Verify { log } => trust::verify(&log),
         Cmd::Attest { log, key, platform } => trust::attest_cmd(log, key, platform),
         Cmd::Pin(p) => trust::pin_cmd(p),

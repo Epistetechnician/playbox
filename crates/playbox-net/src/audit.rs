@@ -173,6 +173,10 @@ impl Audit {
     /// Panics if the internal lock is poisoned, which only happens after another thread panicked while holding it.
     pub fn record(&self, event: &str, peer: Option<&str>, details: Value) {
         self.chat.event(event, peer, &details);
+        self.record_private(event, peer, details);
+    }
+
+    pub fn record_private(&self, event: &str, peer: Option<&str>, details: Value) {
         let mut st = self.state.lock_recover();
         if matches!(st.sink, Sink::Off) {
             return;

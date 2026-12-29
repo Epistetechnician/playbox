@@ -317,6 +317,10 @@ impl KrunRunner {
 
 #[async_trait]
 impl Runner for KrunRunner {
+    fn plants_canaries(&self) -> bool {
+        true
+    }
+
     fn attestation(&self) -> String {
         #[cfg(target_os = "linux")]
         if let Some(c) = &self.confine {
@@ -408,6 +412,7 @@ impl Runner for KrunRunner {
     async fn run(&self, spec: &TaskSpec, workspace: &Path) -> Result<TaskOutput> {
         let mut plain = spec.clone();
         plain.secrets.clear();
+        plain.canary = None;
         if self.egress.is_some() {
             plain.egress.clear();
         }
@@ -441,7 +446,9 @@ impl Runner for KrunRunner {
         };
         let rootfs = self.rootfs(&spec.image).await?;
         let clone = self.clone_rootfs(&rootfs).await?;
-        let staged = self.secrets.stage(&spec.secrets, &self.root.join("run"));
+        let staged =
+            self.secrets
+                .stage_with(&spec.secrets, spec.canary.as_ref(), &self.root.join("run"));
         let staged = match staged {
             Ok(s) => s,
             Err(e) => {
@@ -473,7 +480,7 @@ impl Runner for KrunRunner {
             .arg("--workspace")
             .arg(workspace);
         cmd.args(["--cpus", &vcpus.to_string(), "--mem", &mem.to_string()]);
-        if !spec.secrets.is_empty() {
+        if !staged.is_empty() {
             cmd.arg("--secrets").arg(staged.path());
         }
         if let Some(env) = &staged_env {
@@ -615,7 +622,7 @@ impl KrunRunner {
             .arg("--jail-dir")
             .arg(&jail_dir);
         cmd.arg("--rw").arg(clone).arg("--rw").arg(workspace);
-        if !spec.secrets.is_empty() {
+        if !spec.secrets.is_empty() || spec.canary.is_some() {
             cmd.arg("--ro").arg(secrets);
         }
         if let Some(dir) = env_dir {

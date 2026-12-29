@@ -121,6 +121,7 @@ pub(crate) struct RoomHandler {
     pub(crate) leases: Arc<crate::leases::LeaseBook>,
     /// Persistent per-member worktrees for stateful `keep = true` sessions, keyed by authenticated `EndpointId`.
     pub(crate) sessions: SessionMap,
+    pub(crate) canaries: Option<Arc<crate::canary::Canaries>>,
     /// Fresh nonces issued by `playbox.JoinChallenge` for mutual guest attestation, keyed by peer.
     pub(crate) join_nonces: Arc<Mutex<HashMap<EndpointId, (String, std::time::Instant)>>>,
     /// Last firing time per schedule id (enforces `min_interval_secs` cooldown).
@@ -1199,6 +1200,7 @@ impl RoomHandler {
             Some(Op::Echo { text }) => return reply(text),
             Some(Op::Say { text, name, request_id }) => {
                 let sender = from.to_string();
+                self.watch_canaries(&sender, "a room message", &text);
                 let seq = match self.audit.chat.say_once(&sender, name.as_deref(), &text, request_id.as_deref()) {
                     Ok(seq) => seq,
                     Err(e) => return reply(OpError::failed(e).body()),
@@ -1220,6 +1222,7 @@ impl RoomHandler {
                 let Some(mem) = self.cfg.memory.clone() else {
                     return reply(OpError::NoSharedMemory.body());
                 };
+                self.watch_canaries(&from.to_string(), "shared memory", &text);
                 let eff_commit = commit.clone().or_else(|| {
                     task_id
                         .as_deref()
@@ -1314,6 +1317,7 @@ impl RoomHandler {
             }
             Some(Op::ConvPost { conv, text, request_id, sig }) => {
                 let me = from.to_string();
+                self.watch_canaries(&me, "a conversation", &text);
                 let r = self.convs.post(&me, from.as_bytes(), &conv, &text, &request_id, &sig);
                 if let Ok(e) = &r {
                     self.audit.record("conv_post", Some(&me), json!({ "conv": conv, "seq": e.seq, "bytes": text.len(), "text_hash": blake3::hash(text.as_bytes()).to_hex().to_string() }));
@@ -1734,6 +1738,12 @@ impl RoomHandler {
         }
     }
 
+    fn watch_canaries(&self, from: &str, place: &str, text: &str) {
+        if let Some(c) = &self.canaries {
+            c.watch(from, place, text);
+        }
+    }
+
     /// Evict stateful worktree sessions idle longer than `SESSION_IDLE`.
     async fn reap_sessions(&self) {
         let now = std::time::Instant::now();
@@ -1773,11 +1783,13 @@ impl RoomHandler {
         &self,
         from: EndpointId,
         base: &str,
-        spec: TaskSpec,
+        mut spec: TaskSpec,
         warm: bool,
         keep: bool,
         sync: playbox_runner::SyncMode,
     ) -> Result<Task> {
+        let member = from.to_string();
+        spec.canary = self.canaries.as_ref().map(|c| c.plant(&member));
         let runner = self
             .cfg
             .runner
@@ -1956,6 +1968,11 @@ impl RoomHandler {
                     ],
                 )
             };
+        if let Some(c) = &self.canaries {
+            c.watch_own(&member, "task output", output.stdout.as_bytes());
+            c.watch_own(&member, "task output", output.stderr.as_bytes());
+            c.watch_own(&member, "a patch", &patch);
+        }
         let ok = output.exit_code == Some(0);
         let text = match (ok, output.timed_out, output.exit_code) {
             (true, _, _) => None,

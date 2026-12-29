@@ -152,6 +152,8 @@ pub struct TaskSpec {
     /// Names of host-proxied model API upstreams (`BOX-7`; see [`egress`]). The task receives a loopback URL, never the API key.
     #[serde(default)]
     pub egress: Vec<String>,
+    #[serde(skip)]
+    pub canary: Option<secrets::Canary>,
 }
 
 impl TaskSpec {
@@ -167,6 +169,7 @@ impl TaskSpec {
             allowed_hosts: Vec::new(),
             secrets: Vec::new(),
             egress: Vec::new(),
+            canary: None,
         }
     }
 
@@ -280,6 +283,9 @@ pub trait Runner: Send + Sync {
     }
     /// Whether tasks may be limited to a host list (`TaskSpec::allowed_hosts`).
     fn enforces_host_list(&self) -> bool {
+        false
+    }
+    fn plants_canaries(&self) -> bool {
         false
     }
     /// Facts about the sandbox technology (version, base-policy digest) for the host's signed statement.
@@ -586,6 +592,9 @@ fn check_spec(spec: &TaskSpec) -> Result<()> {
     if !spec.secrets.is_empty() {
         bail!("this runner cannot hand secrets to a task");
     }
+    if spec.canary.is_some() {
+        bail!("this runner cannot plant a canary");
+    }
     if !spec.egress.is_empty() {
         bail!("this runner cannot proxy model API egress for a task; use the libkrun or openshell runner with --egress");
     }
@@ -671,6 +680,10 @@ impl DockerRunner {
 
 #[async_trait]
 impl Runner for DockerRunner {
+    fn plants_canaries(&self) -> bool {
+        true
+    }
+
     fn attestation(&self) -> String {
         self.policy.describe()
     }
@@ -752,13 +765,16 @@ impl Runner for DockerRunner {
     ) -> Result<TaskOutput> {
         let mut plain = spec.clone();
         plain.secrets.clear();
+        plain.canary = None;
         check_spec(&plain)?;
         self.policy.check(spec)?;
         for m in mounts {
             m.check()?;
         }
         let meta = tokio::fs::metadata(workspace).await.context("workspace")?;
-        let staged = self.secrets.stage(&spec.secrets, &std::env::temp_dir())?;
+        let staged =
+            self.secrets
+                .stage_with(&spec.secrets, spec.canary.as_ref(), &std::env::temp_dir())?;
         let mut rnd = [0u8; 6];
         std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut rnd)?;
         let name = format!(
@@ -812,7 +828,7 @@ impl Runner for DockerRunner {
                 ),
             ]);
         }
-        if !spec.secrets.is_empty() {
+        if !staged.is_empty() {
             let dir = staged
                 .path()
                 .to_str()
