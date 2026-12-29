@@ -15,6 +15,7 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 - Capabilities are read-only or mutating, decided by the host (`--read-only-cap`), and untagged ones are mutating. An approval now names one exact call and works once.
 - `playbox_approvals`: rooms hosted through MCP can list, deny and approve waiting capability calls. Approving takes a capability from `playbox approve`, signed by a key in `PLAYBOX_APPROVERS`, so the hosting agent cannot approve on its own.
 - On macOS, a `libkrun` task that asks only for `BOX-7` egress upstreams now runs without `PLAYBOX_ALLOW_UNFILTERED_NETWORK`. Seatbelt holds its helper to the task's proxy port, so the guest cannot reach other loopback services, the LAN, the internet or DNS. `network: true` is still refused. See `docs/libkrun.md`.
+- The `sentinel` check accepts reviewed exceptions from `.github/security/capability-exceptions.json`, each for one file with a reason, and shows the ones a pull request uses as warnings. See `CONTRIBUTING.md`.
 
 ### Changed
 - **Calls to a capability the owner has not tagged now wait for approval**, including ones that ran unattended before. Keep the old behavior with `--unattended-cap NAME` (or `PLAYBOX_UNATTENDED_CAPS` for rooms hosted through MCP); the audit log records it. See `docs/capabilities.md`.

@@ -41,6 +41,9 @@ CAP_PATTERNS: dict[str, re.Pattern[str]] = {
     "unpinned_git_or_http": re.compile(r"git\+http://|http://|git\s*=\s*\"https?://"),
 }
 
+EXCEPTIONS_SCHEMA = "playbox.capability_exceptions.v1"
+MIN_REASON_CHARS = 20
+
 SCAN_EXTS = {".rs", ".py", ".js", ".ts", ".mjs", ".toml", ".json"}
 SKIP_DIRS = {".git", "target", "node_modules", ".lake", "__pycache__", ".venv", "venv", "dist", "results"}
 
@@ -199,27 +202,79 @@ def cmd_inventory(repos: list[str], out_path: str | None) -> int:
     return 0
 
 
-def cmd_cap_diff(old_dir: str, new_dir: str, exclude_prefixes: list[str] | None = None) -> int:
+def load_exceptions(path: Path, new_caps: dict[str, list[str]]) -> tuple[dict[tuple[str, str], str], list[str]]:
+    """Read approved (capability, file) pairs with their reasons, plus every problem found in the list.
+
+    An entry names one exact file. An entry for a file that does not hold the capability is a problem, so nothing can be
+    approved ahead of time and entries for deleted files have to be removed.
+    """
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        return {}, [f"cannot read {path}: {exc}"]
+    if not isinstance(doc, dict) or doc.get("schema") != EXCEPTIONS_SCHEMA or not isinstance(doc.get("exceptions"), list):
+        return {}, [f"{path} must be an object with schema {EXCEPTIONS_SCHEMA} and a list of exceptions"]
+    approved: dict[tuple[str, str], str] = {}
+    problems: list[str] = []
+    for idx, entry in enumerate(doc["exceptions"]):
+        if not isinstance(entry, dict) or set(entry) != {"path", "capabilities", "reason"}:
+            problems.append(f"entry {idx}: needs exactly path, capabilities and reason")
+            continue
+        file, caps, reason = entry["path"], entry["capabilities"], entry["reason"]
+        if not isinstance(file, str) or not isinstance(caps, list) or not caps or not all(isinstance(c, str) for c in caps):
+            problems.append(f"entry {idx}: path must be a string and capabilities a non-empty list of strings")
+            continue
+        if not isinstance(reason, str) or len(reason.strip()) < MIN_REASON_CHARS or not reason.isprintable():
+            problems.append(f"entry {idx} ({file}): reason must be one line of at least {MIN_REASON_CHARS} characters")
+            continue
+        for cap in caps:
+            if (cap, file) in approved:
+                problems.append(f"entry {idx} ({file}): {cap} is listed twice")
+            elif file not in new_caps.get(cap, []):
+                problems.append(f"entry {idx} ({file}): the file does not hold {cap}; remove it")
+            else:
+                approved[cap, file] = reason.strip()
+    return approved, problems
+
+
+def cmd_cap_diff(
+    old_dir: str,
+    new_dir: str,
+    exclude_prefixes: list[str] | None = None,
+    exceptions_path: str | None = None,
+) -> int:
     excl = tuple(exclude_prefixes or [])
     old_caps = scan_capabilities(Path(old_dir), excl)
     new_caps = scan_capabilities(Path(new_dir), excl)
-    added_caps = sorted(set(new_caps) - set(old_caps))
+    approved, problems = load_exceptions(Path(exceptions_path), new_caps) if exceptions_path else ({}, [])
+    added_caps: list[str] = []
     expanded: dict[str, list[str]] = {}
+    excepted: list[dict[str, str]] = []
     for cap, files in new_caps.items():
-        if cap in old_caps:
-            extra = sorted(set(files) - set(old_caps[cap]))
-            if extra:
-                expanded[cap] = extra
-    ok = not added_caps and not expanded
+        gained = sorted(set(files) - set(old_caps.get(cap, [])))
+        excepted += [{"capability": cap, "path": f, "reason": approved[cap, f]} for f in gained if (cap, f) in approved]
+        refused = [f for f in gained if (cap, f) not in approved]
+        if refused:
+            expanded[cap] = refused
+            if cap not in old_caps:
+                added_caps.append(cap)
+    ok = not expanded and not problems
     out = {
         "schema": "verge.sentinel.cap_diff.v1",
         "ok": ok,
         "added_capabilities": added_caps,
         "expanded_capabilities": expanded,
+        "excepted": excepted,
+        "exception_problems": problems,
         "old_caps": list(old_caps.keys()),
         "new_caps": list(new_caps.keys()),
     }
     print(json.dumps(out, indent=2))
+    for e in excepted:
+        text = f"{e['path']} gains {e['capability']}: {e['reason']}".replace("%", "%25")
+        print(f"::warning title=Capability exception used::{text}", file=sys.stderr)
+    if expanded and exceptions_path:
+        print(f"To approve a finding, add its file, capabilities and reason to {exceptions_path}.", file=sys.stderr)
     return 0 if ok else 1
 
 
@@ -321,6 +376,7 @@ def main() -> None:
     p_diff.add_argument("old_dir")
     p_diff.add_argument("new_dir")
     p_diff.add_argument("--exclude-prefix", action="append", default=[])
+    p_diff.add_argument("--exceptions", help="JSON list of reviewed exceptions, each for one file")
 
     p_rev = sub.add_parser("revoke")
     p_rev.add_argument("target_hash")
@@ -339,7 +395,7 @@ def main() -> None:
     if args.cmd == "inventory":
         sys.exit(cmd_inventory(args.repos, args.out))
     if args.cmd == "cap-diff":
-        sys.exit(cmd_cap_diff(args.old_dir, args.new_dir, args.exclude_prefix))
+        sys.exit(cmd_cap_diff(args.old_dir, args.new_dir, args.exclude_prefix, args.exceptions))
     if args.cmd == "revoke":
         sys.exit(cmd_revoke(args.target_hash, args.reason, args.log_path))
     if args.cmd == "verify-dag":

@@ -24,5 +24,19 @@ python3 conformance/trace.py        # every promise in docs/requirements.md has 
 - A promise in `docs/requirements.md` is checked by a test carrying `REQ: ID`; keep them in step.
 - Keep claims honest: if something is not proven, say so (see `docs/audit-claims.md`).
 
+### When the `sentinel` check fails
+It fails when a file gains a capability it did not have on `main`, such as network, file or process access. If the change does not need
+it, remove it. If it does, add an entry to `.github/security/capability-exceptions.json`:
+
+```json
+{"path": "crates/example/tests/a.rs", "capabilities": ["rust_fs"], "reason": "The test writes a temporary folder and removes it."}
+```
+
+- Each entry covers one exact file and only the capabilities it names. There are no wildcards.
+- Every exception a pull request uses appears on it as a warning. A reviewer should judge the reason: the check cannot, and an author can
+  add an entry for their own change.
+- An entry fails the check once its file is gone or no longer has the capability, so remove it then.
+- Files under `.github/` are not scanned.
+
 ## Releases
 Maintainers cut releases as described in [docs/releasing.md](docs/releasing.md): signed checksums, SBOM and build provenance.
