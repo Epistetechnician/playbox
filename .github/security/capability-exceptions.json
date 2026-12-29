@@ -1,0 +1,26 @@
+{
+  "schema": "playbox.capability_exceptions.v1",
+  "exceptions": [
+    {
+      "path": "crates/playbox-net/src/canary.rs",
+      "capabilities": [
+        "rust_fs"
+      ],
+      "reason": "Reads the room's own audit log to learn which members were given a canary; it writes no files."
+    },
+    {
+      "path": "crates/playbox-net/tests/canary.rs",
+      "capabilities": [
+        "rust_fs"
+      ],
+      "reason": "The test makes temporary state and repository folders and removes them."
+    },
+    {
+      "path": "crates/playbox-cli/tests/canary.rs",
+      "capabilities": [
+        "rust_fs"
+      ],
+      "reason": "The test writes a temporary room folder with a fake key and removes it."
+    }
+  ]
+}

@@ -26,10 +26,12 @@ jobs:
         run: |
           echo "d2039daace6548d1ec5054a35830a74522ec9255b9e1523ed7c88f1bf4338ecf  .github/security/revocations.json" | sha256sum -c -
           python3 .github/scripts/supply_chain_sentinel.py verify-dag . .github/security/revocations.json
+      - name: Test the capability gate
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
       - name: PR capability-delta firewall (fail closed on new ambient authority)
         if: github.event_name == 'pull_request'
         run: |
           BASE_DIR="$(mktemp -d)"
           trap 'rm -rf "$BASE_DIR"' EXIT
           git archive "${{ github.event.pull_request.base.sha }}" | tar -x -C "$BASE_DIR"
-          python3 .github/scripts/supply_chain_sentinel.py cap-diff "$BASE_DIR" . --exclude-prefix .github/
+          python3 .github/scripts/supply_chain_sentinel.py cap-diff "$BASE_DIR" . --exclude-prefix .github/ --exceptions .github/security/capability-exceptions.json
