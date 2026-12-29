@@ -18,6 +18,10 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 ### Changed
 - **Calls to a capability the owner has not tagged now wait for approval**, including ones that ran unattended before. Keep the old behavior with `--unattended-cap NAME` (or `PLAYBOX_UNATTENDED_CAPS` for rooms hosted through MCP); the audit log records it. See `docs/capabilities.md`.
 - `approve` in the host console and control socket takes the approval id that `calls` prints, not the call id. `deny` takes either.
+- **`req_argv_hash` is now a length-prefixed `playbox/argv/v2` hash.** Grants narrowed with a v1 hash no longer match and must be reissued.
+
+### Security
+- The Hermes witness now detects a session log that was rewritten and then appended to, and a deleted `ack.json` while the process is running.
 
 ## [0.4.8] - 2026-11-26
 

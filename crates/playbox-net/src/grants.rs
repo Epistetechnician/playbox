@@ -594,10 +594,12 @@ impl Authority {
             ps.insert(format!("r{k}"), s(h));
         }
         let mut argv_hasher = blake3::Hasher::new();
-        argv_hasher.update(b"playbox/argv/v1\0");
+        argv_hasher.update(b"playbox/argv/v2\0");
+        argv_hasher.update(&(n.cmd.len() as u64).to_le_bytes());
         argv_hasher.update(n.cmd.as_bytes());
+        argv_hasher.update(&(n.args.len() as u64).to_le_bytes());
         for (k, arg) in n.args.iter().enumerate() {
-            argv_hasher.update(b"\0");
+            argv_hasher.update(&(arg.len() as u64).to_le_bytes());
             argv_hasher.update(arg.as_bytes());
             code.push_str(&format!("req_arg({k}, {{arg{k}}});\n"));
             ps.insert(format!("arg{k}"), s(arg));
