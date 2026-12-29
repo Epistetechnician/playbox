@@ -30,7 +30,7 @@ host to people you do not know.
 ## Boundaries and what holds them
 
 ### 1. Network to host (stranger)
-Anyone can dial the host. Before a connection proves itself with a valid invite or grant it may send only a
+Anyone can dial the host. Before a connection presents a valid invite or grant it may send only a
 small first request (64 KiB), must send it within `idle_timeout` (30 s), and counts against a connection cap
 (256 total, 8 per identity). Hardware-backed calls anyone can trigger (`GetAttestation`, `ActivateCredential`)
 run at most 2 at a time. *Tests:* `a_stranger_cannot_make_the_host_swallow_a_huge_request`,
@@ -115,7 +115,7 @@ entries, and the log records what the host did, not what happened inside a sandb
 ## Known gaps (not fixed)
 
 1. **libkrun network mode.** If a grant allows network, libkrun's TSI gives the guest the host's network access with no
-   public-address filtering: it can reach the host's loopback and LAN. Network is off by default and verified off. A task that asks for one is refused on a host that cannot filter it, unless the owner sets `PLAYBOX_ALLOW_UNFILTERED_NETWORK` (BOX-5, decision 42). On Linux, `up --confine` puts an nftables filter in front (loopback, link-local and, by default, the LAN are refused); that filter has run in CI but not around a real libkrun guest, and macOS has none.
+   public-address filtering: it can reach the host's loopback and LAN. Network is off by default and verified off. A task that asks for one is refused on a host that cannot filter it, unless the owner sets `PLAYBOX_ALLOW_UNFILTERED_NETWORK` (BOX-5, decision 42). On Linux, `up --confine` puts an nftables filter in front (loopback, link-local and, by default, the LAN are refused); that filter has run in CI but not around a real libkrun guest, and macOS has none for a general network. A macOS task that asks only for egress upstreams is held to its proxy port by Seatbelt ([libkrun.md](libkrun.md#egress-on-macos)).
 2. **Disk quota is a watchdog, not a filesystem limit.** It polls every 200 ms, so a task that writes very fast can overshoot
    by what it writes in that interval (a fast disk: hundreds of MiB) before it is stopped. A size-limited filesystem for the
    scratch directory is still the stronger answer on shared hosts. The quota does not cover a container's own layer;
@@ -150,7 +150,7 @@ own code has `unsafe` only in the libkrun FFI helper, the Linux jail and syscall
 ## Not covered by this review
 
 The TPM / Secure Enclave verification code and the new admission-broker modules were written by other sessions and read only for how
-they are reached from the network. The Lean model proves properties of the grant *logic* and trusts the cryptography.
+they are reached from the network. The Lean proofs cover properties of the grant *logic*; they do not cover the cryptography, which is trusted.
 **Fuzzing** (see `fuzz/README.md`): this review ran eight libFuzzer targets; there are now twelve (added: capability binding, room state files, latent envelopes and the latent store; each ran 60 s with no crash on 2026-11-13, [proof-status.md](proof-status.md)). The eight cover the request frame and A2A message, grant and invite tokens,
 revocation notices, attestation statements, history and audit-log files, links/PEM/peer addresses, TPM and X.509 evidence,
 and the Confidential Space token. Each ran 75-120 s (roughly 90 000 to 560 000 inputs); none produced a crash, hang or

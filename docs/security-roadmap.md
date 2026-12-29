@@ -19,7 +19,7 @@ are in [threat-model.md](threat-model.md), and every promise has an ID in [requi
 | Work | Isolation | Network | Process |
 |---|---|---|---|
 | Ordinary coding agents | microVM (or Docker where no hypervisor) | off | grants, audit log |
-| Tasks that need a network | microVM on a confined Linux host | host allow-list, filtered | + egress log (planned, BOX-7) |
+| Tasks that need a network | microVM on a confined Linux host, or on macOS for the model API only | host allow-list, filtered (macOS: the egress proxy only) | + egress log (planned, BOX-7) |
 | Offensive-security or untrusted-model work | microVM, no network except the model API via a host-side proxy | proxy only | + escape drill, transcript retention, human supervisor |
 
 Do not run autonomous agents against live production or high-consequence systems (OT/ICS, medical, energy). Use a replica.
@@ -46,7 +46,7 @@ Do not run autonomous agents against live production or high-consequence systems
 
 | Guidance | State | Next step |
 |---|---|---|
-| Egress blocked except the model API, through a localhost proxy with the key injected from outside | Linux confinement filters by address; macOS has no filter. No API proxy. | BOX-7: a host-side proxy and a per-task egress log |
+| Egress blocked except the model API, through a localhost proxy with the key injected from outside | Done with the BOX-7 proxy: Linux confinement filters by address, and macOS holds a task to its proxy port ([libkrun.md](libkrun.md#egress-on-macos)). | A general filtered network on macOS |
 | Pre-engagement validation: have a model try to escape, supervised and offline | Scripted probes exist (BOX-6). Run against a real guest on macOS and on nested arm64 KVM, all probes held ([tested-on.md](tested-on.md)). Bare-metal KVM and a model-driven drill not run. | Run both on a bare-metal KVM host; run the model drill below for high-risk work |
 | Retain transcripts and egress logs 30 days; scan them | The audit log is tamper-evident but hash-only by design (decision 28). No egress log. | Opt-in retention mode, separate from the audit log |
 | Brokered, read-only vs mutating tools | Done for capabilities (CAP-10, CAP-11). The tag is the owner's statement and is not checked against what the command does. Sandboxed tasks (`run`) are not capabilities and carry no tag. | Check the read-only tag against what the command does |
