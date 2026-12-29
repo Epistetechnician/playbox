@@ -129,6 +129,34 @@ pub fn audit_cmd(path: &str, tail: usize) -> Result<()> {
     Ok(())
 }
 
+pub fn canary_trace(file: Option<&str>, state: &str, audit_log: Option<&str>) -> Result<()> {
+    use playbox_net::canary;
+    let dir = std::path::Path::new(state);
+    let key = playbox_net::load_seed_hex(&dir.join(canary::KEY_FILE))
+        .context("this room has no canary key; was it started with --canary?")?;
+    let log = audit_log.map_or_else(|| dir.join("audit.log"), PathBuf::from);
+    let members = canary::planted_members(&log)?;
+    let mut raw = Vec::new();
+    match file {
+        None | Some("-") => std::io::Read::read_to_end(&mut std::io::stdin(), &mut raw)?,
+        Some(f) => std::io::Read::read_to_end(
+            &mut std::fs::File::open(f).with_context(|| format!("opening {f}"))?,
+            &mut raw,
+        )?,
+    };
+    let found = canary::trace(&key, &members, &String::from_utf8_lossy(&raw));
+    if found.is_empty() {
+        bail!(
+            "no match among the {} member(s) given a planted secret; it may have been altered, or come from elsewhere",
+            members.len()
+        );
+    }
+    for m in found {
+        println!("{m}");
+    }
+    Ok(())
+}
+
 pub fn attest_cmd(
     log: Option<String>,
     key: Option<String>,

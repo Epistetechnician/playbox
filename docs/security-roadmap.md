@@ -37,6 +37,7 @@ Do not run autonomous agents against live production or high-consequence systems
 | Fail closed when limits cannot be enforced; agents cannot enable the no-isolation runner | decisions 13, 36 | |
 | Post-task git runs only against a recorded `--git-dir` | decision 37 | |
 | Pre-auth size, time and connection caps; bridge Origin/Host checks | decisions 38, 39 | |
+| A fake secret per member, so a leak can be traced to the sandbox it came from | `canary.rs`, [canaries.md](canaries.md) | BOX-9 |
 | Signed, hash-chained audit log that never records secrets or arguments | decision 40 | |
 | Signed releases, rollback, upgrade tests | decisions, `releasing.md` | REL-* |
 | Capabilities are read-only or mutating by the host's decision, mutating by default; a mutating call needs an owner approval bound to that exact call and used once. The owner can opt a capability out, which is logged. In rooms hosted through MCP the approval is a capability signed by the owner's key | `capabilities.rs`, [capabilities.md](capabilities.md) | CAP-10, CAP-11 |

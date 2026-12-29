@@ -235,6 +235,13 @@ pub struct UpArgs {
     /// Let members' tasks read this secret from the host's secrets directory ($PLAYBOX_HOME/secrets) at /run/secrets; repeatable
     #[arg(long = "allow-secret", value_name = "NAME")]
     pub allow_secret: Vec<String>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        requires = "state",
+        help = "Plant a fake secret with this name in every member's tasks, different for each member, so a leaked one can be traced with `playbox canary-trace`. Pick a tempting name (needs --state and the docker or libkrun runtime)"
+    )]
+    pub canary: Option<String>,
     /// Named model-API upstreams for the host-side egress proxy (JSON file: array of upstreams or {upstreams, log_file})
     #[arg(long, value_name = "FILE")]
     pub egress: Option<String>,
@@ -591,6 +598,22 @@ pub enum Cmd {
         file: String,
         #[arg(long, default_value_t = 20)]
         tail: usize,
+    },
+
+    #[command(
+        about = "Say which member's planted secret (`up --canary`) appears in leaked text; fails if none does"
+    )]
+    CanaryTrace {
+        #[arg(help = "The leaked text (`-` or nothing: standard input)")]
+        file: Option<String>,
+        #[arg(long, value_name = "DIR", help = "The room's state directory")]
+        state: String,
+        #[arg(
+            long,
+            value_name = "FILE",
+            help = "The room's audit log, if it is not DIR/audit.log"
+        )]
+        audit_log: Option<String>,
     },
 
     /// Verify a history log: chain, signatures, attestations

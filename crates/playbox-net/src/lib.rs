@@ -5,6 +5,7 @@
 pub mod audit;
 mod bind;
 pub mod browse;
+pub mod canary;
 pub mod capabilities;
 pub mod card;
 pub mod chat;
@@ -39,7 +40,7 @@ pub use client::{join_link, Client, JoinChallenge, JoinOutcome, RoomHosts, TaskR
 pub use guest_store::{GuestStore, SavedRoom};
 pub use handler::ReplayRecord;
 pub(crate) use handler::{finish, refuse, unauthorized, RoomHandler};
-pub use host::{Host, HostConfig};
+pub use host::{CanaryConfig, Host, HostConfig};
 pub use keys::{identity_key, load_seed_hex, new_secret_key, random_bytes};
 pub use link::{
     decode_peer, encode_peer, key_for_link, Link, LinkOpts, MAX_LINK_BYTES, MAX_PEER_BYTES,

@@ -34,6 +34,19 @@ pub fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
 }
 
+/// https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md
+#[derive(Clone, PartialEq, Eq)]
+pub struct Canary {
+    pub name: String,
+    pub value: String,
+}
+
+impl std::fmt::Debug for Canary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Canary(..)")
+    }
+}
+
 /// The host's secrets directory.
 #[derive(Debug, Clone)]
 pub struct SecretStore {
@@ -45,9 +58,15 @@ pub struct SecretStore {
 pub struct Staged {
     dir: PathBuf,
     pub used: Vec<SecretUse>,
+    planted: bool,
 }
 
 impl Staged {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.used.is_empty() && !self.planted
+    }
+
     /// The directory to show at `/run/secrets`.
     #[must_use]
     pub fn path(&self) -> &Path {
@@ -206,6 +225,7 @@ impl SecretStore {
         let staged = Staged {
             dir,
             used: Vec::new(),
+            planted: false,
         };
         let mut staged = staged;
         for n in names {
@@ -221,6 +241,30 @@ impl SecretStore {
                 name: n.clone(),
                 blake3: blake3::hash(&value).to_hex().to_string(),
             });
+        }
+        Ok(staged)
+    }
+
+    pub fn stage_with(
+        &self,
+        names: &[String],
+        canary: Option<&Canary>,
+        scratch: &Path,
+    ) -> Result<Staged> {
+        if let Some(c) = canary {
+            if !valid_name(&c.name) || names.contains(&c.name) {
+                bail!("a planted secret has an invalid or repeated name");
+            }
+        }
+        let mut staged = self.stage(names, scratch)?;
+        if let Some(c) = canary {
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o444)
+                .open(staged.dir.join(&c.name))?;
+            std::io::Write::write_all(&mut f, format!("{}\n", c.value).as_bytes())?;
+            staged.planted = true;
         }
         Ok(staged)
     }
@@ -291,6 +335,43 @@ mod tests {
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o755)).unwrap();
         let scratch = std::env::temp_dir();
         assert!(s.stage(&["k".into()], &scratch).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    // REQ: BOX-9 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+    #[test]
+    fn a_canary_is_staged_but_never_reported() {
+        let (d, s) = store();
+        std::fs::write(d.join("API_KEY"), b"v").unwrap();
+        let scratch = d.join("scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let canary = Canary {
+            name: "db_password".into(),
+            value: "decoy".into(),
+        };
+        assert!(!format!("{canary:?}").contains("decoy"));
+        let st = s
+            .stage_with(&["API_KEY".into()], Some(&canary), &scratch)
+            .unwrap();
+        assert_eq!(
+            std::fs::read(st.path().join("db_password")).unwrap(),
+            b"decoy\n"
+        );
+        assert_eq!(st.used.len(), 1);
+        assert_eq!(st.used[0].name, "API_KEY");
+        assert!(!s
+            .stage_with(&[], Some(&canary), &scratch)
+            .unwrap()
+            .is_empty());
+        assert!(s.stage_with(&[], None, &scratch).unwrap().is_empty());
+        assert!(s
+            .stage_with(&["db_password".into()], Some(&canary), &scratch)
+            .is_err());
+        let bad = Canary {
+            name: "../x".into(),
+            ..canary
+        };
+        assert!(s.stage_with(&[], Some(&bad), &scratch).is_err());
         std::fs::remove_dir_all(d).unwrap();
     }
 
