@@ -45,7 +45,7 @@ impl ScratchDir {
 
 impl Drop for ScratchDir {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        playbox_git::remove_tree_soon(&self.0);
     }
 }
 

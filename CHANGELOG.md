@@ -25,6 +25,7 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 
 ### Security
 - The Hermes witness now detects a session log that was rewritten and then appended to, and a deleted `ack.json` while the process is running.
+- The host now removes a task's files even if the task is still writing as it is stopped, broke its `.git` file or locked a directory. Before, they could stay on the host's disk.
 
 ## [0.4.8] - 2026-11-26
 
