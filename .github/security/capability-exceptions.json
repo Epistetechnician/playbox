@@ -11,9 +11,11 @@
     {
       "path": "crates/playbox-net/tests/canary.rs",
       "capabilities": [
-        "rust_fs"
+        "rust_fs",
+        "rust_net",
+        "unpinned_git_or_http"
       ],
-      "reason": "The test makes temporary state and repository folders and removes them."
+      "reason": "The test makes temporary state and repository folders and removes them, and sends plain HTTP requests to a server it runs on loopback."
     },
     {
       "path": "crates/playbox-cli/tests/canary.rs",

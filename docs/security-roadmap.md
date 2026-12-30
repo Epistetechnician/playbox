@@ -38,6 +38,7 @@ Do not run autonomous agents against live production or high-consequence systems
 | Post-task git runs only against a recorded `--git-dir` | decision 37 | |
 | Pre-auth size, time and connection caps; bridge Origin/Host checks | decisions 38, 39 | |
 | A fake secret per member, so a leak can be traced to the sandbox it came from | `canary.rs`, [canaries.md](canaries.md) | BOX-9 |
+| A proxied request or a push that holds a planted secret is refused and logged | `canary.rs`, [canaries.md](canaries.md#what-is-blocked) | BOX-11 |
 | Model API calls go only to attested confidential hardware running builds the owner trusts, and answers are checked against signed receipts (NEAR AI) | `playbox-attest`, [attested-inference.md](attested-inference.md) | BOX-10 |
 | Signed, hash-chained audit log that never records secrets or arguments | decision 40 | |
 | Signed releases, rollback, upgrade tests | decisions, `releasing.md` | REL-* |

@@ -10,7 +10,13 @@ use std::{
     process::Stdio,
     time::{Duration, Instant},
 };
-use tokio::{io::AsyncWriteExt, process::Command};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Command,
+};
+
+/// The most new content one checked push may unpack to. https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md#what-is-blocked
+const MAX_CHECKED_BYTES: u64 = 4 << 30;
 
 /// Accept only plain ref/commit names: `[A-Za-z0-9._/-]`, no leading `-`, no `..`.
 ///
@@ -43,7 +49,7 @@ enum Scope<'a> {
     Worktree(&'a Worktree),
 }
 
-async fn git_scoped(scope: Scope<'_>, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>> {
+fn git_command(scope: &Scope<'_>, args: &[&str]) -> Command {
     let mut cmd = Command::new("git");
     // Peer content must never make the host execute anything: no hooks, no fsmonitor, no external
     // diff or textconv, no symlink checkout, no submodule recursion, no non-file protocols.
@@ -94,14 +100,19 @@ async fn git_scoped(scope: Scope<'_>, args: &[&str], stdin: Option<&[u8]>) -> Re
         }
     }
     cmd.args(args);
+    cmd.stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    cmd
+}
+
+async fn git_scoped(scope: Scope<'_>, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>> {
+    let mut cmd = git_command(&scope, args);
     cmd.stdin(if stdin.is_some() {
         Stdio::piped()
     } else {
         Stdio::null()
     });
-    cmd.stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
     let mut child = cmd.spawn().context("spawn git")?;
     if let (Some(data), Some(mut si)) = (stdin, child.stdin.take()) {
         si.write_all(data).await?;
@@ -160,6 +171,22 @@ pub async fn bundle_import(
     src_ref: &str,
     dest_ref: &str,
 ) -> Result<String> {
+    bundle_import_checked(repo, bundle, src_ref, dest_ref, None).await
+}
+
+/// Reads the unpacked content of a bundle's new objects and decides whether the bundle is let in. https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md#what-is-blocked
+pub trait ObjectCheck: Send {
+    fn feed(&mut self, bytes: &[u8]);
+    fn finish(&mut self) -> Result<()>;
+}
+
+pub async fn bundle_import_checked(
+    repo: &Path,
+    bundle: &[u8],
+    src_ref: &str,
+    dest_ref: &str,
+    check: Option<&mut dyn ObjectCheck>,
+) -> Result<String> {
     let src_ref = check_name(src_ref)?;
     let dest_ref = check_name(dest_ref)?;
     let dir = tempfile_dir().await?;
@@ -203,6 +230,10 @@ pub async fn bundle_import(
         .await
         .context("fsck rejected the bundle")?;
         let new = rev_parse(repo, &staging_ref).await?;
+        if let Some(check) = check {
+            feed_new_objects(repo, &new, check).await?;
+            check.finish()?;
+        }
         git(repo, &["update-ref", dest_ref, &new], None).await?;
         Ok(new)
     }
@@ -210,6 +241,59 @@ pub async fn bundle_import(
     let _ = git(repo, &["update-ref", "-d", &staging_ref], None).await;
     let _ = tokio::fs::remove_dir_all(&dir).await;
     result
+}
+
+async fn feed_new_objects(repo: &Path, tip: &str, check: &mut dyn ObjectCheck) -> Result<()> {
+    let ids = git(
+        repo,
+        &[
+            "rev-list",
+            "--objects",
+            "--no-object-names",
+            tip,
+            "--not",
+            "--exclude=refs/playbox/staging/*",
+            "--all",
+        ],
+        None,
+    )
+    .await?;
+    let count = ids.iter().filter(|b| **b == b'\n').count();
+    let mut child = git_command(&Scope::Repo(repo), &["cat-file", "--batch", "--buffer"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("spawn git")?;
+    let mut stdin = child.stdin.take().context("git has no input")?;
+    let mut out = BufReader::new(child.stdout.take().context("git has no output")?);
+    let writer = tokio::spawn(async move { stdin.write_all(&ids).await });
+    let mut total = 0u64;
+    let mut buf = vec![0u8; 64 * 1024];
+    for _ in 0..count {
+        let mut head = String::new();
+        out.read_line(&mut head).await?;
+        let mut size: u64 = head
+            .split_whitespace()
+            .nth(2)
+            .and_then(|n| n.parse().ok())
+            .context("git could not read a pushed object")?;
+        total = total.saturating_add(size);
+        if total > MAX_CHECKED_BYTES {
+            bail!("the push holds too much new content to check");
+        }
+        while size > 0 {
+            let want = usize::try_from(size).unwrap_or(usize::MAX).min(buf.len());
+            out.read_exact(&mut buf[..want]).await?;
+            check.feed(&buf[..want]);
+            size -= want as u64;
+        }
+        out.read_u8().await?;
+    }
+    writer.await??;
+    if !child.wait().await?.success() {
+        bail!("git cat-file failed");
+    }
+    Ok(())
 }
 
 fn random_hex_16() -> Result<String> {

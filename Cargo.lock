@@ -3741,6 +3741,7 @@ name = "playbox-net"
 version = "0.4.9"
 dependencies = [
  "a2a-lf",
+ "aho-corasick",
  "anyhow",
  "async-trait",
  "base64 0.23.1",

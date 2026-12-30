@@ -154,6 +154,8 @@ pub struct TaskSpec {
     pub egress: Vec<String>,
     #[serde(skip)]
     pub canary: Option<secrets::Canary>,
+    #[serde(skip)]
+    pub request_watch: Option<egress::RequestWatch>,
 }
 
 impl TaskSpec {
@@ -170,6 +172,7 @@ impl TaskSpec {
             secrets: Vec::new(),
             egress: Vec::new(),
             canary: None,
+            request_watch: None,
         }
     }
 

@@ -9,6 +9,9 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 
 ## [Unreleased]
 
+### Added
+- In a room started with `--canary`, the host refuses a `BOX-7` egress request or a push that contains any member's canary, and logs whose it was. See `docs/canaries.md`.
+
 ## [0.4.9] - 2026-12-30
 
 ### Added
