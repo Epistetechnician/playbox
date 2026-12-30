@@ -388,13 +388,13 @@ mod tests {
             assert_eq!(
                 s.is_supported(),
                 supported,
-                "backend {} requirement {req}: expected supported={supported}, got {s:?}",
+                "backend {} requirement {req}: expected supported={supported}",
                 caps.backend
             );
             assert_eq!(
                 s.is_enforced(),
                 enforced,
-                "backend {} requirement {req}: expected enforced={enforced}, got {s:?}",
+                "backend {} requirement {req}: expected enforced={enforced}",
                 caps.backend
             );
             if supported {
