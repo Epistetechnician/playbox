@@ -1,8 +1,10 @@
 //! `playbox update` end to end against a release directory served over file:// (no network): check, update, tamper, signature, rollback.
 
 use sha2::{Digest, Sha256};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 const BIN: &str = env!("CARGO_BIN_EXE_playbox");
 
@@ -145,6 +147,16 @@ fn install(root: &Path) -> PathBuf {
     let staged = bin.join("playbox.install");
     std::fs::copy(BIN, &staged).unwrap();
     std::fs::rename(&staged, &exe).unwrap();
+    // Linux refuses to run it while another test's new process still holds the copy open: https://github.com/golang/go/issues/22315
+    let started = Instant::now();
+    while let Err(e) = Command::new(&exe).arg("--version").output() {
+        assert!(
+            e.kind() == ErrorKind::ExecutableFileBusy
+                && started.elapsed() < Duration::from_secs(10),
+            "{e}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     exe
 }
 
