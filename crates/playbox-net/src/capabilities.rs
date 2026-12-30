@@ -1119,7 +1119,7 @@ struct CapScratchGuard(PathBuf);
 
 impl Drop for CapScratchGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        playbox_git::remove_tree_soon(&self.0);
     }
 }
 

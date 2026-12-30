@@ -2696,6 +2696,7 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
  "playbox-core",
+ "playbox-git",
  "reqwest",
  "rustix",
  "serde",
