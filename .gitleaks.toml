@@ -29,3 +29,12 @@ regexes = [
   '''key:\s*Ed25519PrivateKey\s*\|\s*None''',
   '''key,\s*"0123456789abcdef"''',
 ]
+
+[[rules]]
+id = "jwt"
+[[rules.allowlists]]
+description = "expired NVIDIA GPU attestation statements in recorded public evidence"
+paths = [
+  '''^crates/playbox-attest/tests/fixtures/near-snp-2026-12-18\.json$''',
+  '''^crates/playbox-attest/tests/fixtures/near-tdx-2026-10-29\.json$''',
+]

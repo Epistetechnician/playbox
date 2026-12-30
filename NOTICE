@@ -3,6 +3,9 @@ Copyright 2026 Epistetechnician and Playbox contributors
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
+crates/playbox-attest is adapted from nearai-red-sandbox (https://github.com/nearai/nearai-red-sandbox, commit d06d403, Apache License 2.0),
+including the recorded evidence in its tests. Each adapted file links to its source.
+
 Third-party code keeps its own license: vendor/infinity carries its own LICENSE.txt, and the Rust dependencies listed in Cargo.lock are
 checked against the allowlist in deny.toml (permissive licenses only). An SBOM of every crate in a release binary is published with each
 release as playbox.cdx.json.

@@ -17,6 +17,7 @@ ed25519-dalek.workspace = true
 playbox-net = { path = "../playbox-net" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "io-util", "time"] }
 anyhow = "1"
+playbox-attest = { path = "../playbox-attest" }
 playbox-runner = { path = "../playbox-runner" }
 playbox-bridge = { path = "../playbox-bridge" }
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }

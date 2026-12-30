@@ -16,6 +16,7 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 - `playbox_approvals`: rooms hosted through MCP can list, deny and approve waiting capability calls. Approving takes a capability from `playbox approve`, signed by a key in `PLAYBOX_APPROVERS`, so the hosting agent cannot approve on its own.
 - On macOS, a `libkrun` task that asks only for `BOX-7` egress upstreams now runs without `PLAYBOX_ALLOW_UNFILTERED_NETWORK`. Seatbelt holds its helper to the task's proxy port, so the guest cannot reach other loopback services, the LAN, the internet or DNS. `network: true` is still refused. See `docs/libkrun.md`.
 - `playbox up --canary NAME` plants a fake secret in each member's tasks, different for each member, and `playbox canary-trace` names the member whose secret appears in leaked text. The host also logs one it sees in task output, patches, messages or shared memory. See `docs/canaries.md`.
+- Attested inference in `BOX-7`: an egress upstream with `attest` (NEAR AI) sends prompts and the key only to confidential hardware running builds you listed, and gives the task only answers with a valid signed receipt. `playbox inference check` and `playbox inference verify` inspect a provider and saved evidence. See `docs/attested-inference.md`.
 - The `sentinel` check accepts reviewed exceptions from `.github/security/capability-exceptions.json`, each for one file with a reason, and shows the ones a pull request uses as warnings. See `CONTRIBUTING.md`.
 
 ### Changed

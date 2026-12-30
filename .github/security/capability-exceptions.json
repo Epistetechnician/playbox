@@ -21,6 +21,73 @@
         "rust_fs"
       ],
       "reason": "The test writes a temporary room folder with a fake key and removes it."
+    },
+    {
+      "path": "crates/playbox-attest/Cargo.toml",
+      "capabilities": [
+        "rust_net"
+      ],
+      "reason": "The attestation crate talks to the model provider and to Intel, AMD and NVIDIA over HTTPS."
+    },
+    {
+      "path": "crates/playbox-attest/src/http.rs",
+      "capabilities": [
+        "rust_net"
+      ],
+      "reason": "Fetches the attestation report and the Intel, AMD and NVIDIA signing data it is checked against."
+    },
+    {
+      "path": "crates/playbox-attest/src/receipt.rs",
+      "capabilities": [
+        "rust_net"
+      ],
+      "reason": "Fetches the signed receipt for each answer from the attested provider."
+    },
+    {
+      "path": "crates/playbox-attest/src/session.rs",
+      "capabilities": [
+        "rust_net",
+        "rust_fs"
+      ],
+      "reason": "Calls the provider over pinned TLS and saves the evidence beside the egress log."
+    },
+    {
+      "path": "crates/playbox-runner/src/egress/attested.rs",
+      "capabilities": [
+        "rust_net"
+      ],
+      "reason": "The BOX-7 proxy path that forwards a task's model calls to an attested provider."
+    },
+    {
+      "path": "crates/playbox-runner/src/egress/attested/tests.rs",
+      "capabilities": [
+        "rust_net",
+        "rust_fs",
+        "unpinned_git_or_http"
+      ],
+      "reason": "The tests run a local TLS server, write a fake key to a temporary folder, and check that an http:// base is refused."
+    },
+    {
+      "path": "crates/playbox-runner/tests/live_attested.rs",
+      "capabilities": [
+        "rust_net",
+        "rust_fs"
+      ],
+      "reason": "An ignored test that calls the real provider and writes a dummy key to a temporary folder."
+    },
+    {
+      "path": "crates/playbox-cli/src/inference.rs",
+      "capabilities": [
+        "rust_fs"
+      ],
+      "reason": "Reads saved evidence, and writes it only to the file the user names with --save."
+    },
+    {
+      "path": "crates/playbox-cli/tests/inference.rs",
+      "capabilities": [
+        "rust_fs"
+      ],
+      "reason": "The test writes a temporary egress config and removes it."
     }
   ]
 }
