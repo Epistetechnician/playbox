@@ -5,8 +5,10 @@
 
 use anyhow::{bail, Context, Result};
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     process::Stdio,
+    time::{Duration, Instant},
 };
 use tokio::{io::AsyncWriteExt, process::Command};
 
@@ -290,11 +292,58 @@ pub async fn worktree_add(repo: &Path, commit: &str) -> Result<Worktree> {
 /// Returns an error if `git` cannot be run or exits with a failure status.
 pub async fn worktree_remove(repo: &Path, wt: &Worktree) -> Result<()> {
     let dir_s = wt.dir.to_str().context("path is not utf-8")?;
-    git(repo, &["worktree", "remove", "--force", dir_s], None).await?;
+    if git(repo, &["worktree", "remove", "--force", dir_s], None)
+        .await
+        .is_err()
+    {
+        let (dir, gitdir) = (wt.dir.clone(), wt.gitdir.clone());
+        tokio::task::spawn_blocking(move || remove_tree(&dir).and(remove_tree(&gitdir)))
+            .await?
+            .context("remove the task's files")?;
+    }
     if let Some(parent) = wt.dir.parent() {
         let _ = tokio::fs::remove_dir(parent).await;
     }
     Ok(())
+}
+
+const REMOVE_LIMIT: Duration = Duration::from_secs(10);
+
+/// Tries for 10 seconds, because a stopped task can still be writing or have locked a directory: https://github.com/Epistetechnician/playbox/blob/main/docs/threat-model.md
+pub fn remove_tree(dir: &Path) -> std::io::Result<()> {
+    let started = Instant::now();
+    loop {
+        let Err(e) = std::fs::remove_dir_all(dir) else {
+            return Ok(());
+        };
+        let Ok(meta) = std::fs::symlink_metadata(dir) else {
+            return Ok(());
+        };
+        let again = match e.kind() {
+            ErrorKind::DirectoryNotEmpty | ErrorKind::NotFound => true,
+            ErrorKind::PermissionDenied if meta.is_dir() => std::process::Command::new("chmod")
+                .args(["-R", "u+rwx"])
+                .arg(dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()?
+                .success(),
+            _ => false,
+        };
+        if !again || started.elapsed() > REMOVE_LIMIT {
+            return Err(e);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// [`remove_tree`] for a `Drop`: only a directory still in use is left to a thread: https://github.com/Epistetechnician/playbox/blob/main/docs/threat-model.md
+pub fn remove_tree_soon(dir: &Path) {
+    if std::fs::remove_dir_all(dir).is_err() {
+        let dir = dir.to_path_buf();
+        std::thread::spawn(move || remove_tree(&dir));
+    }
 }
 
 /// `-c filter.<driver>.<x>=` overrides that switch off every filter driver the *host's* or *guest's*
@@ -677,6 +726,107 @@ mod tests {
         worktree_remove(&dir, &ws).await.unwrap();
         assert!(!marker.exists(), "post-checkout hook ran");
         let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    async fn repo_with_worktree() -> (PathBuf, Worktree) {
+        let dir = tempfile_dir().await.unwrap();
+        sh(&dir, &["init", "-q", "-b", "main"]);
+        sh(&dir, &["config", "user.email", "t@example.com"]);
+        sh(&dir, &["config", "user.name", "t"]);
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        sh(&dir, &["add", "-A"]);
+        sh(&dir, &["commit", "-q", "-m", "init"]);
+        let wt = worktree_add(&dir, "main").await.unwrap();
+        (dir, wt)
+    }
+
+    #[tokio::test]
+    async fn a_worktree_is_removed_while_a_stopped_task_is_still_writing() {
+        let (dir, wt) = repo_with_worktree().await;
+        let into = wt.path().to_path_buf();
+        let started = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let writing = started.clone();
+        let writer = std::thread::spawn(move || {
+            let t0 = Instant::now();
+            for i in 0u64.. {
+                let _ = std::fs::write(into.join(format!("late-{i}")), b"x");
+                if i == 0 {
+                    writing.wait();
+                }
+                if t0.elapsed() > Duration::from_secs(1) {
+                    break;
+                }
+            }
+        });
+        started.wait();
+        let removed = worktree_remove(&dir, &wt).await;
+        writer.join().unwrap();
+        assert!(!wt.path().exists(), "files were left behind: {removed:?}");
+        assert!(!wt.path().parent().unwrap().exists());
+        assert!(!wt.gitdir.exists());
+        removed.unwrap();
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[tokio::test]
+    async fn a_task_cannot_keep_its_worktree_by_breaking_the_git_file() {
+        let (dir, wt) = repo_with_worktree().await;
+        std::fs::remove_file(wt.path().join(".git")).unwrap();
+        std::fs::write(wt.path().join("big.bin"), b"x").unwrap();
+        let removed = worktree_remove(&dir, &wt).await;
+        assert!(!wt.path().exists(), "files were left behind: {removed:?}");
+        assert!(!wt.path().parent().unwrap().exists());
+        assert!(!wt.gitdir.exists());
+        removed.unwrap();
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+    }
+
+    #[test]
+    fn a_locked_directory_is_removed_and_a_link_out_of_it_is_not_followed() {
+        let mode = |m| std::os::unix::fs::PermissionsExt::from_mode(m);
+        let top = std::env::temp_dir().join(format!("playbox-{}", random_hex_16().unwrap()));
+        let (task, outside) = (top.join("task"), top.join("outside"));
+        std::fs::create_dir_all(task.join("locked/inner")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(task.join("locked/inner/big.bin"), b"x").unwrap();
+        std::fs::write(outside.join("keep"), b"x").unwrap();
+        std::fs::set_permissions(outside.join("keep"), mode(0o400)).unwrap();
+        std::os::unix::fs::symlink(&outside, task.join("link")).unwrap();
+        std::fs::set_permissions(task.join("locked/inner"), mode(0o000)).unwrap();
+        std::fs::set_permissions(task.join("locked"), mode(0o000)).unwrap();
+
+        remove_tree(&task).unwrap();
+        assert!(!task.exists());
+        let kept = std::fs::metadata(outside.join("keep")).unwrap();
+        assert_eq!(
+            std::os::unix::fs::PermissionsExt::mode(&kept.permissions()) & 0o777,
+            0o400
+        );
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn a_directory_in_use_is_removed_soon_after_a_drop() {
+        let dir = std::env::temp_dir().join(format!("playbox-{}", random_hex_16().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let into = dir.clone();
+        let writer = std::thread::spawn(move || {
+            let t0 = Instant::now();
+            for i in 0u64.. {
+                let _ = std::fs::write(into.join(format!("late-{i}")), b"x");
+                if t0.elapsed() > Duration::from_millis(500) {
+                    break;
+                }
+            }
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        remove_tree_soon(&dir);
+        writer.join().unwrap();
+        let t0 = Instant::now();
+        while dir.exists() && t0.elapsed() < REMOVE_LIMIT {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!dir.exists());
     }
 
     fn git_out(dir: &Path, args: &[&str]) -> String {

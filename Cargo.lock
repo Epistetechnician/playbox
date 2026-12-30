@@ -3818,6 +3818,7 @@ dependencies = [
  "libc",
  "playbox-attest",
  "playbox-core",
+ "playbox-git",
  "proptest",
  "rcgen",
  "reqwest",
