@@ -23,8 +23,8 @@
 //!   Tested against `OpenShell` 0.1.6 with the local VM driver (`tests/openshell.rs`, needs a gateway).
 
 use super::{
-    check_spec, egress, parse_image_id, run_child, secrets::SecretStore, Isolation, Runner,
-    SandboxPolicy, SyncMode, TaskOutput, TaskSpec,
+    capabilities, check_run, egress, parse_image_id, run_child, secrets::SecretStore, Isolation,
+    Runner, SandboxPolicy, SyncMode, TaskOutput, TaskSpec,
 };
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
@@ -744,6 +744,13 @@ impl Runner for OpenShellRunner {
         Isolation::Container
     }
 
+    fn capabilities(&self) -> capabilities::Capabilities {
+        capabilities::Capabilities::openshell(
+            self.egress.is_some(),
+            crate::env_opt_in("PLAYBOX_ALLOW_MISSING_LIMITS"),
+        )
+    }
+
     fn enforces_host_list(&self) -> bool {
         true
     }
@@ -752,12 +759,16 @@ impl Runner for OpenShellRunner {
     /// statement changes when either changes.
     fn attestation(&self) -> String {
         let base = policy_yaml(&[]).unwrap_or_else(|e| format!("invalid:{e}"));
-        format!(
+        let mut out = format!(
             "{};base-policy={};{}",
             self.version.get().map_or("unknown", String::as_str),
             digest(&base),
             self.policy.describe()
-        )
+        );
+        if crate::env_opt_in("PLAYBOX_ALLOW_MISSING_LIMITS") {
+            out.push_str(";limits=unenforced");
+        }
+        out
     }
 
     async fn preflight(&self) -> Result<()> {
@@ -785,6 +796,9 @@ impl Runner for OpenShellRunner {
                  and set PLAYBOX_ALLOW_MISSING_LIMITS=1 to confirm, or use the docker or libkrun runner."
             );
         }
+        eprintln!(
+            "playbox: warning: openshell does not enforce CPU, memory or pids limits (allowed by PLAYBOX_ALLOW_MISSING_LIMITS)"
+        );
         Ok(())
     }
 
@@ -881,13 +895,7 @@ impl OpenShellRunner {
         session_base: Option<&str>,
         sync: SyncMode,
     ) -> Result<TaskOutput> {
-        // Validate spec: OpenShell honours allowed_hosts, and BOX-7 egress when configured.
-        let mut plain = spec.clone();
-        plain.allowed_hosts.clear();
-        if self.egress.is_some() {
-            plain.egress.clear();
-        }
-        check_spec(&plain)?;
+        check_run(&self.capabilities(), spec, &[])?;
         self.policy.check(spec)?;
         if spec.network && spec.allowed_hosts.is_empty() && spec.egress.is_empty() {
             bail!("the openshell runner only allows network to named hosts (allowed_hosts) or host-proxied egress upstreams; unrestricted network is refused");

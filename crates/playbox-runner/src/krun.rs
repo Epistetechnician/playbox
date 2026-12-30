@@ -14,12 +14,12 @@
 //! gives the guest the host's network access *without* the public-address filtering the PRD wants,
 //! so a guest can reach the host's loopback and LAN. Leave network off on hosts that matter.
 
+use super::{
+    capabilities, check_run, egress::EgressConfig, guestnames, quota_exceeded, run_child,
+    secrets::SecretStore, Isolation, Quota, Runner, SandboxPolicy, TaskOutput, TaskSpec,
+};
 #[cfg(target_os = "linux")]
 use super::{cgroup::Limits, confine::Confinement, netpolicy::Level};
-use super::{
-    check_spec, egress::EgressConfig, guestnames, quota_exceeded, run_child, secrets::SecretStore,
-    Isolation, Quota, Runner, SandboxPolicy, TaskOutput, TaskSpec,
-};
 use anyhow::{anyhow, bail, Context, Result};
 use async_trait::async_trait;
 use std::{
@@ -331,7 +331,14 @@ impl Runner for KrunRunner {
                 helper_digest(&self.helper)
             );
         }
-        format!("{};confine=off", self.policy.describe())
+        let mut out = format!("{};confine=off", self.policy.describe());
+        if cfg!(target_os = "macos") && self.egress.is_some() {
+            out.push_str(";egress=seatbelt");
+        }
+        if crate::env_opt_in("PLAYBOX_ALLOW_UNFILTERED_NETWORK") {
+            out.push_str(";net_filter=unfiltered");
+        }
+        out
     }
 
     fn enforces_host_list(&self) -> bool {
@@ -348,6 +355,31 @@ impl Runner for KrunRunner {
 
     fn isolation(&self) -> Isolation {
         Isolation::MicroVm
+    }
+
+    fn capabilities(&self) -> capabilities::Capabilities {
+        #[cfg(target_os = "linux")]
+        let (confined, max_net_allows_hosts, seccomp, egress_filtered) = match &self.confine {
+            Some(c) => (
+                true,
+                c.max_net > Level::None,
+                c.seccomp,
+                c.egress || c.max_net > Level::None,
+            ),
+            None => (false, false, false, false),
+        };
+        #[cfg(not(target_os = "linux"))]
+        let (confined, max_net_allows_hosts, seccomp, egress_filtered) =
+            (false, false, false, cfg!(target_os = "macos"));
+        capabilities::Capabilities::krun(capabilities::KrunCapsConfig {
+            linux: cfg!(target_os = "linux"),
+            confined,
+            max_net_allows_hosts,
+            seccomp,
+            egress_configured: self.egress.is_some(),
+            egress_filtered,
+            unfiltered_net_override: crate::env_opt_in("PLAYBOX_ALLOW_UNFILTERED_NETWORK"),
+        })
     }
 
     /// Boots a real VM running `true`, so a missing library, firmware, entitlement or hypervisor
@@ -410,17 +442,7 @@ impl Runner for KrunRunner {
         reason = "the value is bounded, or truncated on purpose; the value is clamped to be non-negative first"
     )]
     async fn run(&self, spec: &TaskSpec, workspace: &Path) -> Result<TaskOutput> {
-        let mut plain = spec.clone();
-        plain.secrets.clear();
-        plain.canary = None;
-        if self.egress.is_some() {
-            plain.egress.clear();
-        }
-        #[cfg(target_os = "linux")]
-        if self.confine.is_some() {
-            plain.allowed_hosts.clear(); // enforced below by the network filter
-        }
-        check_spec(&plain)?;
+        check_run(&self.capabilities(), spec, &[])?;
         self.policy.check(spec)?;
         #[cfg(target_os = "linux")]
         let filtered = self.confine.is_some();
@@ -428,12 +450,16 @@ impl Runner for KrunRunner {
         let filtered = false;
         let seatbelt = seatbelt_filters(cfg!(target_os = "macos"), spec);
         let wants_tsi = spec.network || !spec.egress.is_empty();
-        if let Some(why) = unfiltered_network_refusal(
-            wants_tsi,
-            filtered || seatbelt,
-            crate::env_opt_in("PLAYBOX_ALLOW_UNFILTERED_NETWORK"),
-        ) {
+        let unfiltered_opt_in = crate::env_opt_in("PLAYBOX_ALLOW_UNFILTERED_NETWORK");
+        if let Some(why) =
+            unfiltered_network_refusal(wants_tsi, filtered || seatbelt, unfiltered_opt_in)
+        {
             bail!(why);
+        }
+        if wants_tsi && !(filtered || seatbelt) && unfiltered_opt_in {
+            eprintln!(
+                "playbox: warning: libkrun TSI network is unfiltered (allowed by PLAYBOX_ALLOW_UNFILTERED_NETWORK)"
+            );
         }
         let egress_proxy = if spec.egress.is_empty() {
             None
