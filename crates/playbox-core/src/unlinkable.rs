@@ -21,6 +21,10 @@ pub const RANGE_PROOF_BITS: usize = 16;
 
 pub const MAX_THRESHOLD_DELTA: u64 = (1u64 << RANGE_PROOF_BITS) - 1;
 
+const MAX_MERKLE_DEPTH: usize = 32;
+const CHALLENGE_TTL_MS: u64 = 5 * 60 * 1_000;
+const MAX_ISSUED_NONCES: usize = 16_384;
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UnlinkableError {
     #[error("OS CSPRNG failure")]
@@ -45,6 +49,10 @@ pub enum UnlinkableError {
     RoomMismatch,
     #[error("room nonce has already been used")]
     NonceReplayed,
+    #[error("room nonce was not issued by this verifier or has expired")]
+    NonceUnissued,
+    #[error("too many pending room challenges")]
+    NoncePoolFull,
     #[error("credential has expired")]
     CredentialExpired,
     #[error("predicate proof set does not match room policy")]
@@ -181,7 +189,7 @@ impl Issuer {
                 AttributeValue::Uint(v) => {
                     let blinding = random_scalar()?;
                     let point = ProjectivePoint::GENERATOR * Scalar::from(*v) + *h_gen * blinding;
-                    let compressed = encode_point(&point);
+                    let compressed = encode_point(&point)?;
                     (
                         AttributeSecret::Uint {
                             value: *v,
@@ -508,7 +516,8 @@ pub struct RoomIngressVerifier {
     issuer_pk: IssuerPublicKey,
     room_signer: SigningKey,
     predicates: Vec<Predicate>,
-    spent_nonces: BTreeSet<[u8; 32]>,
+    issued_nonces: BTreeMap<[u8; 32], u64>,
+    spent_nonces: BTreeMap<[u8; 32], u64>,
     redeemed_grants: BTreeSet<[u8; 32]>,
 }
 
@@ -525,9 +534,15 @@ impl RoomIngressVerifier {
             issuer_pk,
             room_signer,
             predicates,
-            spent_nonces: BTreeSet::new(),
+            issued_nonces: BTreeMap::new(),
+            spent_nonces: BTreeMap::new(),
             redeemed_grants: BTreeSet::new(),
         })
+    }
+
+    fn prune_nonces(&mut self, now_ms: u64) {
+        self.issued_nonces.retain(|_, exp| *exp >= now_ms);
+        self.spent_nonces.retain(|_, exp| *exp >= now_ms);
     }
 
     #[must_use]
@@ -535,9 +550,15 @@ impl RoomIngressVerifier {
         self.room_signer.verifying_key().to_bytes()
     }
 
-    pub fn issue_challenge(&self, now_ms: u64) -> Result<RoomChallenge, UnlinkableError> {
+    pub fn issue_challenge(&mut self, now_ms: u64) -> Result<RoomChallenge, UnlinkableError> {
+        self.prune_nonces(now_ms);
+        if self.issued_nonces.len() >= MAX_ISSUED_NONCES {
+            return Err(UnlinkableError::NoncePoolFull);
+        }
         let mut room_nonce = [0u8; 32];
         getrandom::fill(&mut room_nonce).map_err(|_| UnlinkableError::Rng)?;
+        self.issued_nonces
+            .insert(room_nonce, now_ms.saturating_add(CHALLENGE_TTL_MS));
         Ok(RoomChallenge {
             room_id: self.room_id.clone(),
             room_nonce,
@@ -552,12 +573,16 @@ impl RoomIngressVerifier {
         now_ms: u64,
         grant_ttl_ms: u64,
     ) -> Result<EphemeralRoomGrant, UnlinkableError> {
+        self.prune_nonces(now_ms);
         if presentation.room_id != self.room_id {
             return Err(UnlinkableError::RoomMismatch);
         }
-        if self.spent_nonces.contains(&presentation.room_nonce) {
+        if self.spent_nonces.contains_key(&presentation.room_nonce) {
             return Err(UnlinkableError::NonceReplayed);
         }
+        let Some(&nonce_exp) = self.issued_nonces.get(&presentation.room_nonce) else {
+            return Err(UnlinkableError::NonceUnissued);
+        };
         if now_ms > presentation.expires_at_ms {
             return Err(UnlinkableError::CredentialExpired);
         }
@@ -655,7 +680,7 @@ impl RoomIngressVerifier {
                     let point = ProjectivePoint::GENERATOR * Scalar::from(*value) + h_gen * r;
                     (
                         2u8,
-                        encode_point(&point).to_vec(),
+                        encode_point(&point)?.to_vec(),
                         SatisfiedPredicate::Disclosed {
                             name: name.clone(),
                             value: AttributeValue::Uint(*value),
@@ -670,7 +695,7 @@ impl RoomIngressVerifier {
                     let point = ProjectivePoint::GENERATOR * Scalar::from(*value) + h_gen * r;
                     (
                         2u8,
-                        encode_point(&point).to_vec(),
+                        encode_point(&point)?.to_vec(),
                         SatisfiedPredicate::Disclosed {
                             name: name.clone(),
                             value: AttributeValue::Uint(*value),
@@ -717,13 +742,19 @@ impl RoomIngressVerifier {
                 kind_tag,
                 &commitment_bytes,
             );
-            if !verify_merkle_proof(&leaf, &proof.merkle_path, &presentation.merkle_root) {
+            if !verify_merkle_proof(
+                &leaf,
+                &proof.merkle_path,
+                presentation.leaf_count,
+                &presentation.merkle_root,
+            ) {
                 return Err(UnlinkableError::InvalidMerkleProof);
             }
             satisfied.push(outcome);
         }
 
-        self.spent_nonces.insert(presentation.room_nonce);
+        self.issued_nonces.remove(&presentation.room_nonce);
+        self.spent_nonces.insert(presentation.room_nonce, nonce_exp);
 
         let mut grant_id = [0u8; 32];
         let mut session_id = [0u8; 32];
@@ -860,11 +891,14 @@ fn scalar_from_bytes(bytes: &[u8; 32]) -> Result<Scalar, UnlinkableError> {
     opt.ok_or(UnlinkableError::MalformedProofPoint)
 }
 
-fn encode_point(p: &ProjectivePoint) -> [u8; 33] {
+fn encode_point(p: &ProjectivePoint) -> Result<[u8; 33], UnlinkableError> {
+    if bool::from(p.is_identity()) {
+        return Err(UnlinkableError::MalformedProofPoint);
+    }
     let ep = p.to_affine().to_sec1_point(true);
-    let mut out = [0u8; 33];
-    out.copy_from_slice(ep.as_bytes());
-    out
+    ep.as_bytes()
+        .try_into()
+        .map_err(|_| UnlinkableError::MalformedProofPoint)
 }
 
 fn decode_point(bytes: &[u8; 33]) -> Result<ProjectivePoint, UnlinkableError> {
@@ -886,7 +920,7 @@ fn bit_or_challenge(
     c_bit: &[u8; 33],
     a0: &ProjectivePoint,
     a1: &ProjectivePoint,
-) -> Scalar {
+) -> Result<Scalar, UnlinkableError> {
     let mut h = blake3::Hasher::new();
     h.update(BIT_OR_DOMAIN);
     h.update(&(room_id.len() as u32).to_le_bytes());
@@ -898,10 +932,10 @@ fn bit_or_challenge(
     h.update(&min.to_le_bytes());
     h.update(&[bit_index]);
     h.update(c_bit);
-    h.update(&encode_point(a0));
-    h.update(&encode_point(a1));
+    h.update(&encode_point(a0)?);
+    h.update(&encode_point(a1)?);
     let digest = h.finalize();
-    Scalar::reduce(&U256::from_be_slice(digest.as_bytes()))
+    Ok(Scalar::reduce(&U256::from_be_slice(digest.as_bytes())))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -941,7 +975,7 @@ fn prove_threshold_range(
     for (b, rb) in blindings.iter().enumerate() {
         let bit = ((delta >> b) & 1) == 1;
         let c_point = if bit { g + *h_gen * *rb } else { *h_gen * *rb };
-        let c_bytes = encode_point(&c_point);
+        let c_bytes = encode_point(&c_point)?;
         let p0 = c_point;
         let p1 = c_point - g;
 
@@ -961,7 +995,7 @@ fn prove_threshold_range(
                 &c_bytes,
                 &a0,
                 &a1,
-            );
+            )?;
             let c0 = c - c1;
             let s0 = k0 + c0 * *rb;
             (c0, s0, c1, s1)
@@ -981,7 +1015,7 @@ fn prove_threshold_range(
                 &c_bytes,
                 &a0,
                 &a1,
-            );
+            )?;
             let c1 = c - c0;
             let s1 = k1 + c1 * *rb;
             (c0, s0, c1, s1)
@@ -1039,7 +1073,7 @@ fn verify_threshold_range(
             &bp.commitment,
             &a0,
             &a1,
-        );
+        )?;
         if c0 + c1 != expected_c {
             return Err(UnlinkableError::InvalidRangeProof);
         }
@@ -1138,7 +1172,29 @@ fn build_merkle_proof(leaves: &[[u8; 32]], mut idx: usize) -> Vec<MerkleStep> {
     path
 }
 
-fn verify_merkle_proof(leaf: &[u8; 32], path: &[MerkleStep], expected_root: &[u8; 32]) -> bool {
+fn expected_merkle_depth(leaf_count: u32) -> usize {
+    let mut n = leaf_count as usize;
+    let mut depth = 0usize;
+    while n > 1 {
+        n = n.div_ceil(2);
+        depth += 1;
+    }
+    depth
+}
+
+fn verify_merkle_proof(
+    leaf: &[u8; 32],
+    path: &[MerkleStep],
+    leaf_count: u32,
+    expected_root: &[u8; 32],
+) -> bool {
+    if leaf_count == 0 {
+        return false;
+    }
+    let expected_depth = expected_merkle_depth(leaf_count);
+    if expected_depth > MAX_MERKLE_DEPTH || path.len() != expected_depth {
+        return false;
+    }
     let mut cur = *leaf;
     for step in path {
         cur = if step.sibling_is_right {
@@ -1490,7 +1546,8 @@ mod tests {
         let value = 5u64;
         let min = 2u64;
         let c_v =
-            encode_point(&(ProjectivePoint::GENERATOR * Scalar::from(value) + h_gen * blinding));
+            encode_point(&(ProjectivePoint::GENERATOR * Scalar::from(value) + h_gen * blinding))
+                .expect("encode c_v");
         let nonce = [0x42; 32];
         let root = [0x99; 32];
 
@@ -1559,6 +1616,136 @@ mod tests {
                 "clearance"
             ),
             Err(UnlinkableError::InvalidRangeProof)
+        );
+    }
+
+    #[test]
+    fn encode_point_and_range_proof_reject_identity_without_panic() {
+        assert_eq!(
+            encode_point(&ProjectivePoint::IDENTITY),
+            Err(UnlinkableError::MalformedProofPoint)
+        );
+
+        let h_gen = pedersen_h();
+        let blinding = random_scalar().expect("scalar");
+        let c_v =
+            encode_point(&(ProjectivePoint::GENERATOR * Scalar::from(5u64) + h_gen * blinding))
+                .expect("encode c_v");
+        let nonce = [0x42; 32];
+        let root = [0x99; 32];
+        let mut proofs = prove_threshold_range(
+            5,
+            2,
+            &blinding,
+            &h_gen,
+            "room-x",
+            &nonce,
+            &root,
+            "clearance",
+        )
+        .expect("prove");
+
+        proofs[0].c0 = [0u8; 32];
+        proofs[0].s0 = [0u8; 32];
+        assert_eq!(
+            verify_threshold_range(
+                &c_v,
+                2,
+                &proofs,
+                &h_gen,
+                "room-x",
+                &nonce,
+                &root,
+                "clearance"
+            ),
+            Err(UnlinkableError::MalformedProofPoint)
+        );
+    }
+
+    #[test]
+    fn merkle_proof_rejects_unbounded_or_wrong_depth() {
+        let leaves = [[1u8; 32], [2u8; 32], [3u8; 32]];
+        let root = compute_merkle_root(&leaves);
+        let mut path = build_merkle_proof(&leaves, 0);
+        assert!(verify_merkle_proof(&leaves[0], &path, 3, &root));
+        assert!(!verify_merkle_proof(&leaves[0], &path, 0, &root));
+        assert!(!verify_merkle_proof(&leaves[0], &path, 2, &root));
+
+        path.push(MerkleStep {
+            sibling_is_right: true,
+            sibling: [0u8; 32],
+        });
+        assert!(!verify_merkle_proof(&leaves[0], &path, 3, &root));
+
+        let too_deep = vec![
+            MerkleStep {
+                sibling_is_right: true,
+                sibling: [0u8; 32],
+            };
+            MAX_MERKLE_DEPTH + 1
+        ];
+        assert!(!verify_merkle_proof(&leaves[0], &too_deep, u32::MAX, &root));
+    }
+
+    #[test]
+    fn unissued_expired_and_flooded_nonces_fail_closed_and_prune() {
+        let issuer = Issuer::generate().expect("issuer");
+        let mut cred = issuer
+            .issue(sample_attributes(), 4, 1_000_000)
+            .expect("issue");
+        let mut verifier = RoomIngressVerifier::new(
+            "room-nonce",
+            issuer.public_key(),
+            fresh_signing_key(),
+            room_policy(),
+        )
+        .expect("verifier");
+
+        let forged_ch = RoomChallenge {
+            room_id: "room-nonce".into(),
+            room_nonce: [0x77; 32],
+            issued_at_ms: 1_000,
+            predicates: room_policy(),
+        };
+        let forged_pres = cred.present(&forged_ch).expect("present");
+        assert_eq!(
+            verifier.verify_and_mint(&forged_pres, 1_005, 60_000),
+            Err(UnlinkableError::NonceUnissued)
+        );
+        assert!(verifier.spent_nonces.is_empty());
+
+        let exp_ch = verifier.issue_challenge(1_000).expect("challenge");
+        let exp_pres = cred.present(&exp_ch).expect("present");
+        assert_eq!(
+            verifier.verify_and_mint(&exp_pres, 1_000 + CHALLENGE_TTL_MS + 1, 60_000),
+            Err(UnlinkableError::NonceUnissued)
+        );
+        assert!(verifier.issued_nonces.is_empty());
+
+        let ok_ch = verifier.issue_challenge(2_000).expect("challenge");
+        let ok_pres = cred.present(&ok_ch).expect("present");
+        verifier
+            .verify_and_mint(&ok_pres, 2_005, 60_000)
+            .expect("first redeem");
+        assert_eq!(
+            verifier.verify_and_mint(&ok_pres, 2_006, 60_000),
+            Err(UnlinkableError::NonceReplayed)
+        );
+        assert_eq!(verifier.spent_nonces.len(), 1);
+        assert_eq!(
+            verifier.verify_and_mint(&ok_pres, 2_000 + CHALLENGE_TTL_MS + 1, 60_000),
+            Err(UnlinkableError::NonceUnissued)
+        );
+        assert!(verifier.spent_nonces.is_empty());
+
+        for i in 0..MAX_ISSUED_NONCES {
+            let mut n = [0u8; 32];
+            n[..8].copy_from_slice(&(i as u64).to_le_bytes());
+            verifier.issued_nonces.insert(n, 3_000 + CHALLENGE_TTL_MS);
+        }
+        assert_eq!(
+            verifier.issue_challenge(3_000),
+            Err(UnlinkableError::NoncePoolFull)
         );
     }
 }
