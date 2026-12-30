@@ -7,6 +7,10 @@
 //! redirects, strips unapproved guest headers, checks the path against `allow_paths`, streams response chunks (including SSE),
 //! and writes a structured JSONL log containing only metadata (never headers, queries, secrets, or bodies).
 
+mod attested;
+
+pub use attested::{AttestConfig, AttestedCall, Provider};
+
 use crate::netpolicy;
 use crate::secrets::{self, SecretStore, SecretUse};
 use anyhow::{anyhow, bail, Context, Result};
@@ -84,6 +88,9 @@ pub struct EgressUpstream {
     /// Allow upstream hostnames resolving to RFC1918/private addresses when `https://` is used.
     #[serde(default)]
     pub allow_private: bool,
+    /// Send prompts only to an attested provider, and pass on only signed answers. See https://github.com/Epistetechnician/playbox/blob/main/docs/attested-inference.md
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attest: Option<AttestConfig>,
 }
 
 impl EgressUpstream {
@@ -131,6 +138,7 @@ impl EgressUpstream {
             env_var: Some("PLAYBOX_AIPROXY_URL".into()),
             insecure_http: is_loopback_http,
             allow_private: true,
+            attest: None,
         }
     }
 }
@@ -312,6 +320,10 @@ impl EgressConfig {
                     )
                 })?;
             }
+            if let Some(a) = &u.attest {
+                a.validate(u, self.membrane.as_ref())
+                    .with_context(|| format!("attest in egress upstream {:?}", u.name))?;
+            }
             if let Some(ev) = &u.env_var {
                 if !valid_env_name(ev) {
                     bail!("bad env_var {ev:?} in egress upstream {:?}", u.name);
@@ -422,6 +434,8 @@ pub struct EgressLogEntry {
     pub duration_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub denied: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attested: Option<AttestedCall>,
 }
 
 struct PreparedUpstream {
@@ -433,6 +447,7 @@ struct PreparedUpstream {
     extra_headers: Vec<(HeaderName, HeaderValue)>,
     allow_paths: Vec<String>,
     pass_headers: BTreeSet<String>,
+    attested: Option<attested::Upstream>,
 }
 
 struct SharedState {
@@ -656,15 +671,16 @@ impl Proxy {
                 .timeout(TOTAL_REQ_TIMEOUT)
                 .connect_timeout(Duration::from_secs(10));
 
+            let mut resolved: Vec<SocketAddr> = Vec::new();
             if !u.insecure_http {
-                let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+                resolved = tokio::net::lookup_host((host.as_str(), port))
                     .await
                     .with_context(|| format!("resolving egress upstream {host}:{port}"))?
                     .collect();
                 if resolved.is_empty() {
                     bail!("egress upstream {host} did not resolve");
                 }
-                for addr in &resolved {
+                for addr in resolved.iter().filter(|a| !attested::test_loopback(a, u)) {
                     if netpolicy::always_rejected(addr.ip())
                         || (!u.allow_private && netpolicy::private(addr.ip()))
                     {
@@ -680,7 +696,18 @@ impl Proxy {
                 }
             }
 
-            let client = builder.build().context("building egress HTTP client")?;
+            let attested = match &u.attest {
+                None => None,
+                Some(a) => Some(
+                    a.start(u, cfg.log_file.as_deref())
+                        .await
+                        .with_context(|| format!("egress upstream {:?}", u.name))?,
+                ),
+            };
+            let client = match &attested {
+                Some(a) => a.client(&host, &resolved)?,
+                None => builder.build().context("building egress HTTP client")?,
+            };
             let auth_header = HeaderName::from_bytes(u.auth_header.trim().as_bytes())?;
             let auth_value = HeaderValue::from_str(&format!("{}{}", u.auth_prefix, secret_val))
                 .map_err(|_| anyhow!("secret {:?} contains invalid HTTP header bytes", u.secret))?;
@@ -731,6 +758,7 @@ impl Proxy {
                     extra_headers,
                     allow_paths: u.allow_paths.clone(),
                     pass_headers,
+                    attested,
                 },
             );
         }
@@ -969,6 +997,32 @@ async fn write_error(stream: &mut TcpStream, status: u16, msg: &str) -> u64 {
     body.len() as u64
 }
 
+fn response_head(status: u16, headers: &HeaderMap) -> String {
+    // Redirects are never followed by reqwest (Policy::none), and we strip Location so the guest never sees upstream redirects. https://github.com/Epistetechnician/playbox/blob/main/docs/box7-egress-proxy-plan.md
+    let mut head = format!("HTTP/1.1 {status} {}\r\n", reason_phrase(status));
+    for (hn, hv) in headers {
+        let n = hn.as_str();
+        if matches!(
+            n,
+            "content-type"
+                | "cache-control"
+                | "x-request-id"
+                | "request-id"
+                | "retry-after"
+                | "x-playbox-stop-reason"
+                | "x-aiproxy-request-id"
+        ) {
+            if let Ok(s) = hv.to_str() {
+                if !s.contains(['\r', '\n']) {
+                    head.push_str(&format!("{hn}: {s}\r\n"));
+                }
+            }
+        }
+    }
+    head.push_str("Connection: close\r\n\r\n");
+    head
+}
+
 fn token_matches(expected: &blake3::Hash, candidate: &str) -> bool {
     let got = blake3::hash(candidate.as_bytes());
     expected
@@ -1021,6 +1075,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 resp_bytes,
                 duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 denied: Some(why.into()),
+                attested: None,
             });
             return;
         }
@@ -1046,6 +1101,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 resp_bytes,
                 duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 denied: Some(why.into()),
+                attested: None,
             });
             return;
         }
@@ -1063,6 +1119,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
             resp_bytes,
             duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             denied: Some("bad_capability_token".into()),
+            attested: None,
         });
         return;
     }
@@ -1082,6 +1139,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 resp_bytes,
                 duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 denied: Some(why),
+                attested: None,
             });
             return;
         }
@@ -1099,6 +1157,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
             resp_bytes,
             duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             denied: Some("upstream_not_granted".into()),
+            attested: None,
         });
         return;
     };
@@ -1115,6 +1174,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
             resp_bytes,
             duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             denied: Some("path_not_allowed".into()),
+            attested: None,
         });
         return;
     }
@@ -1146,6 +1206,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 resp_bytes: hit.body.len() as u64,
                 duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 denied: hit.denied,
+                attested: None,
             });
             return;
         }
@@ -1163,6 +1224,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
             resp_bytes,
             duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             denied: Some("invalid_method".into()),
+            attested: None,
         });
         return;
     };
@@ -1223,6 +1285,32 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
         }
     }
 
+    if let Some(att) = &up.attested {
+        let call = attested::Call {
+            state,
+            up,
+            att,
+            url: dst_url,
+            headers: out_headers,
+            body: req.body,
+            started: t0,
+            entry: EgressLogEntry {
+                ts_ms,
+                upstream: upstream_name.to_string(),
+                method: req.method,
+                path: clean_path,
+                status: 0,
+                req_bytes,
+                resp_bytes: 0,
+                duration_ms: 0,
+                denied: None,
+                attested: None,
+            },
+        };
+        attested::serve(&mut stream, call).await;
+        return;
+    }
+
     let req_builder = if let Some((relay_url, gw_pubkey, pad_bucket)) = ohttp_dispatch {
         let authority = match (dst_url.host_str(), dst_url.port()) {
             (Some(h), Some(p)) => format!("{h}:{p}"),
@@ -1265,6 +1353,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                         resp_bytes,
                         duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                         denied: Some("ohttp_encapsulation_failed".into()),
+                        attested: None,
                     });
                     return;
                 }
@@ -1299,34 +1388,14 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 resp_bytes,
                 duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 denied: Some("upstream_unreachable".into()),
+                attested: None,
             });
             return;
         }
     };
 
     let status = resp.status().as_u16();
-    // Redirects are never followed by reqwest (Policy::none), and we strip Location so the guest never sees upstream redirects.
-    let mut head = format!("HTTP/1.1 {status} {}\r\n", reason_phrase(status));
-    for (hn, hv) in resp.headers() {
-        let n = hn.as_str();
-        if matches!(
-            n,
-            "content-type"
-                | "cache-control"
-                | "x-request-id"
-                | "request-id"
-                | "retry-after"
-                | "x-playbox-stop-reason"
-                | "x-aiproxy-request-id"
-        ) {
-            if let Ok(s) = hv.to_str() {
-                if !s.contains(['\r', '\n']) {
-                    head.push_str(&format!("{hn}: {s}\r\n"));
-                }
-            }
-        }
-    }
-    head.push_str("Connection: close\r\n\r\n");
+    let head = response_head(status, resp.headers());
     if stream.write_all(head.as_bytes()).await.is_err() {
         return;
     }
@@ -1351,6 +1420,7 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
         resp_bytes,
         duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
         denied: None,
+        attested: None,
     });
 }
 
@@ -1478,6 +1548,7 @@ mod tests {
                 env_var: Some("ANTHROPIC_BASE_URL".into()),
                 insecure_http: true,
                 allow_private: false,
+                attest: None,
             }],
             log_file: Some(log_path.clone()),
             max_log_bytes: None,
@@ -1597,6 +1668,7 @@ mod tests {
                 resp_bytes: 20,
                 duration_ms: 1,
                 denied: None,
+                attested: None,
             });
         }
 

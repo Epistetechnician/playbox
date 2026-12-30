@@ -5,6 +5,7 @@ mod control;
 mod doctor;
 mod gate;
 mod hub;
+mod inference;
 mod latent;
 mod launch;
 mod pqai;
@@ -233,6 +234,7 @@ async fn run(cli: Cli) -> Result<ExitCode> {
         }),
         Cmd::Review { repo, action, into } => trust::review_cmd(&repo, &action, into).await,
         Cmd::Audit { file, tail } => trust::audit_cmd(&file, tail),
+        Cmd::Inference(c) => inference::run(c),
         Cmd::CanaryTrace {
             file,
             state,

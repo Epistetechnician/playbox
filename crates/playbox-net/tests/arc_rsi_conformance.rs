@@ -120,6 +120,7 @@ async fn arc_rsi_two_node_blackbox_conformance() {
             env_var: None,
             insecure_http: true,
             allow_private: true,
+            attest: None,
         }],
         log_file: None,
         max_log_bytes: None,

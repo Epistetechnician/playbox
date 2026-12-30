@@ -601,6 +601,12 @@ pub enum Cmd {
     },
 
     #[command(
+        subcommand,
+        about = "Check that a model API runs trusted builds in confidential hardware (docs/attested-inference.md)"
+    )]
+    Inference(InferenceCmd),
+
+    #[command(
         about = "Say which member's planted secret (`up --canary`) appears in leaked text; fails if none does"
     )]
     CanaryTrace {
@@ -757,6 +763,36 @@ pub enum PqaiCmd {
         #[arg(long, value_name = "FILE")]
         out: Option<String>,
         /// Machine-readable JSON output
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum InferenceCmd {
+    #[command(
+        about = "Attest an upstream now and list the builds it runs; fails unless all are in its `trust` list. Sends no API key"
+    )]
+    Check {
+        #[arg(long, value_name = "FILE", help = "The egress config given to `up`")]
+        egress: String,
+        #[arg(help = "The upstream's name (default: the only one with `attest`)")]
+        upstream: Option<String>,
+        #[arg(long, value_name = "FILE", help = "Also save the evidence here")]
+        save: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(
+        about = "Check saved evidence offline, as of when it was recorded; with --egress, also against that config's `trust` list"
+    )]
+    Verify {
+        #[arg(help = "A file from the log's inference-evidence folder, or from `check --save`")]
+        evidence: String,
+        #[arg(long, value_name = "FILE")]
+        egress: Option<String>,
+        #[arg(help = "The upstream's name (default: the only one with `attest`)")]
+        upstream: Option<String>,
         #[arg(long)]
         json: bool,
     },

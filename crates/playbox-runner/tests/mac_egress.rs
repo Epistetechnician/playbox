@@ -135,6 +135,7 @@ async fn a_mac_guest_with_egress_reaches_the_proxy_and_nothing_else() {
                 env_var: None,
                 insecure_http: true,
                 allow_private: false,
+                attest: None,
             }],
             log_file: None,
             max_log_bytes: None,

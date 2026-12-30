@@ -140,6 +140,8 @@ pub struct Gate2Summary {
 pub struct EgressSummary {
     pub requests: u64,
     pub denied: u64,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub attested: u64,
     pub upstreams: Vec<String>,
     pub entries_sha256: String,
     pub entries: Vec<EgressLogEntry>,
@@ -533,6 +535,13 @@ fn check_egress_entry_hygiene(e: &EgressLogEntry) -> Result<()> {
     Ok(())
 }
 
+fn count_attested(entries: &[EgressLogEntry]) -> u64 {
+    entries
+        .iter()
+        .filter(|e| e.attested.as_ref().is_some_and(|a| a.verified))
+        .count() as u64
+}
+
 fn parse_egress_log(raw: &str) -> Result<EgressSummary> {
     let mut entries = Vec::new();
     let mut upstreams = BTreeSet::new();
@@ -553,6 +562,7 @@ fn parse_egress_log(raw: &str) -> Result<EgressSummary> {
     Ok(EgressSummary {
         requests: entries.len() as u64,
         denied,
+        attested: count_attested(&entries),
         upstreams: upstreams.into_iter().collect(),
         entries_sha256: sha256_hex(canonical.as_bytes()),
         entries,
@@ -1201,6 +1211,7 @@ pub fn verify(o: VerifyOpts) -> Result<()> {
         let upstream_vec: Vec<String> = upstreams.into_iter().collect();
         if eg.requests != eg.entries.len() as u64
             || eg.denied != denied
+            || eg.attested != count_attested(&eg.entries)
             || eg.upstreams != upstream_vec
             || eg.entries_sha256 != recomputed_hash
         {
@@ -1355,6 +1366,7 @@ pub fn verify(o: VerifyOpts) -> Result<()> {
                 "room_log_pq_committed": g.gate_3_tamper_evident_logs.room_log.as_ref().map(|r| r.pq_committed),
                 "room_log_hash_committed": g.gate_3_tamper_evident_logs.room_log.as_ref().map(|r| r.hash_committed),
                 "egress_requests": g.gate_2_confinement_and_egress.egress.as_ref().map(|e| e.requests),
+                "egress_attested": g.gate_2_confinement_and_egress.egress.as_ref().map(|e| e.attested),
                 "promotions": g.gate_4_sealed_evaluation_gates.room_promotions.len(),
                 "attested_receipts": g.gate_4_sealed_evaluation_gates.attested_receipts.len(),
                 "achieved_tier": g.gate_5_identity_and_release_integrity.attestation.as_ref().map(|a| a.achieved_tier.clone()),

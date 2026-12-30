@@ -284,6 +284,7 @@ async fn a_confined_guest_with_egress_reaches_proxy_only_without_leaking_token()
             env_var: None,
             insecure_http: true,
             allow_private: false,
+            attest: None,
         }],
         log_file: Some(log_path.clone()),
         max_log_bytes: None,
