@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/Epistetechnician/playbox/actions/workflows/ci.yml"><img src="https://github.com/Epistetechnician/playbox/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/Epistetechnician/playbox/releases/tag/v0.4.8"><img src="https://img.shields.io/badge/release-v0.4.8-blue.svg" alt="Release v0.4.8"></a>
+  <a href="https://github.com/Epistetechnician/playbox/releases/tag/v0.4.9"><img src="https://img.shields.io/badge/release-v0.4.9-blue.svg" alt="Release v0.4.9"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
   <a href="lean/"><img src="https://img.shields.io/badge/Lean%204-41%20theorems%20%7C%200%20sorry-brightgreen.svg" alt="Lean 4"></a>
 </p>
@@ -15,7 +15,7 @@ Start a room from your own agent (Claude Code, Codex, Hermes, OpenCode). Share a
 
 On top of that sits the research half of the project: **swarm telepathy** (agents on different model families passing a concept as 64 bytes of latent vector, with no text) and **collaborative hill-climbing** (a room whose one job is to push a score up, where every promoted step is a verified receipt and becomes the next baseline for everyone).
 
-> Version **0.4.8** · Rust + Python + Lean 4 · iroh · A2A · Biscuit · libkrun · Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128f. Most claims below link to the file that backs them. The limits that matter most are in [What is not proven](#what-is-not-proven); the claim-by-claim check is in [docs/audit-claims.md](docs/audit-claims.md).
+> Version **0.4.9** · Rust + Python + Lean 4 · iroh · A2A · Biscuit · libkrun · Ed25519 + ML-DSA-65 + SLH-DSA-SHA2-128f. Most claims below link to the file that backs them. The limits that matter most are in [What is not proven](#what-is-not-proven); the claim-by-claim check is in [docs/audit-claims.md](docs/audit-claims.md).
 
 ---
 
@@ -46,7 +46,7 @@ Counted from the source tree at **v0.4.8** (`git ls-files`, `grep`, `wc -l`; see
 | **Tests** | 748 Rust tests and 203+ Python tests written (plus `ui/` and `conformance/`), 14 fuzz targets, and a black-box conformance suite that drives the built binaries. Full workspace, conformance, UI, and Lean builds run in CI on Linux and macOS |
 | **CI** | Linux and macOS test matrix, `cargo audit`, supply-chain checks, CodeQL, Python suites, rootful and rootless confinement jobs, libkrun microVM + `BOX-7` egress job on `/dev/kvm`, `cargo fmt --check`, clippy, conformance, Lean 4 |
 | **Docs** | 53 design, evaluation, and audit documents in `docs/` |
-| **Releases** | 0.0.1–0.4.6 → **0.4.7** (n=150 Track A `T3`-sealed SWE-bench bundle, multi-replica `BoundedStickyRouter` + `STICKY-HOT-REP`, mutating-state Delta KV, persistent guest grants, Lean 4 taint confinement) → **0.4.8** (PQAI FIPS 205 `SLH-DSA-SHA2-128f` tri-signing, `playbox pqai`, two-key F3 quorum and 3-node quorum E2E, live in-TDX `host_aiproxy` + `tdx+gpu` attestation, L4 v2 `no_ridge` ablations, AtlasKV `S=16` Pareto point). Releases are post-quantum signed over `SHA256SUMS`, ship a CycloneDX SBOM and Sigstore provenance attestation, and `install.sh` / `playbox update` refuse unsigned builds |
+| **Releases** | 0.0.1–0.4.6 → **0.4.7** (n=150 Track A `T3`-sealed SWE-bench bundle, multi-replica `BoundedStickyRouter` + `STICKY-HOT-REP`, mutating-state Delta KV, persistent guest grants, Lean 4 taint confinement) → **0.4.8** (PQAI FIPS 205 `SLH-DSA-SHA2-128f` tri-signing, `playbox pqai`, two-key F3 quorum and 3-node quorum E2E, live in-TDX `host_aiproxy` + `tdx+gpu` attestation, L4 v2 `no_ridge` ablations, AtlasKV `S=16` Pareto point) → **0.4.9** (hosted rooms with `playbox-rooms`, approvals for untagged capabilities, canary secrets, attested inference in `BOX-7`, work leases). Releases are post-quantum signed over `SHA256SUMS`, ship a CycloneDX SBOM and Sigstore provenance attestation, and `install.sh` / `playbox update` refuse unsigned builds |
 | **Real-world runs** | Mac ↔ Raspberry Pi 5 over a relay; a friend's agent in India joining a Mac host; a Google Confidential Space Intel TDX (`c3-standard-4`) VM joined at tier T3 with an offline-verifiable 5-gate compliance bundle ([docs/tested-on.md](docs/tested-on.md)) |
 
 ### The headline results
