@@ -468,7 +468,11 @@ impl Runner for KrunRunner {
                 .egress
                 .as_ref()
                 .ok_or_else(|| anyhow!("this host has no egress upstreams configured"))?;
-            Some(super::egress::Proxy::start(cfg, &self.secrets, &spec.egress).await?)
+            let proxy = super::egress::Proxy::start(cfg, &self.secrets, &spec.egress).await?;
+            if let Some(watch) = &spec.request_watch {
+                proxy.watch_requests(watch.clone());
+            }
+            Some(proxy)
         };
         let rootfs = self.rootfs(&spec.image).await?;
         let clone = self.clone_rootfs(&rootfs).await?;

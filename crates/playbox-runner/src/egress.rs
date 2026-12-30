@@ -21,7 +21,7 @@ use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -450,6 +450,30 @@ pub struct EgressLogEntry {
     pub attested: Option<AttestedCall>,
 }
 
+type WatchFn = dyn Fn(&str, &[Vec<u8>]) -> bool + Send + Sync;
+
+/// Returning `true` refuses the request. See https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md
+#[derive(Clone)]
+pub struct RequestWatch(Arc<WatchFn>);
+
+impl RequestWatch {
+    pub fn new(f: impl Fn(&str, &[Vec<u8>]) -> bool + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
+
+impl std::fmt::Debug for RequestWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RequestWatch(..)")
+    }
+}
+
+impl PartialEq for RequestWatch {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 struct PreparedUpstream {
     base_url: url::Url,
     base_prefix: String,
@@ -473,6 +497,7 @@ struct SharedState {
     sem: Semaphore,
     arc_maverick: Option<Arc<crate::maverick::ArcMaverickHook>>,
     membrane: Option<Mutex<crate::membrane::EgressMembrane>>,
+    watch: OnceLock<RequestWatch>,
 }
 
 fn rotated_log_path(path: &Path) -> PathBuf {
@@ -800,6 +825,7 @@ impl Proxy {
             sem: Semaphore::new(MAX_CONCURRENT),
             arc_maverick,
             membrane,
+            watch: OnceLock::new(),
         });
         let (stop_tx, mut stop_rx) = oneshot::channel();
         let runner_state = Arc::clone(&state);
@@ -827,6 +853,11 @@ impl Proxy {
             state,
             stop: Some(stop_tx),
         })
+    }
+
+    /// Show every later request to `watch` before it is forwarded. Call it before the task starts; only the first call counts. https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md#what-is-blocked
+    pub fn watch_requests(&self, watch: RequestWatch) {
+        let _ = self.state.watch.set(watch);
     }
 
     #[must_use]
@@ -1070,10 +1101,41 @@ fn split_proxy_target(
     Ok((tok, upstream, sub_path, query))
 }
 
+/// Whether the host's watch refuses this request. A watch that fails refuses too. https://github.com/Epistetechnician/playbox/blob/main/docs/canaries.md#what-is-blocked
+async fn watch_refuses(
+    state: &SharedState,
+    up: &PreparedUpstream,
+    upstream: &str,
+    path: &str,
+    query: Option<&str>,
+    req: &mut ParsedReq,
+) -> bool {
+    let Some(watch) = state.watch.get().cloned() else {
+        return false;
+    };
+    let mut parts = vec![std::mem::take(&mut req.body), path.into()];
+    parts.extend(query.map(Into::into));
+    let forwarded = req
+        .headers
+        .iter()
+        .filter(|(k, _)| up.pass_headers.contains(k));
+    parts.extend(forwarded.map(|(_, v)| v.clone().into_bytes()));
+    let upstream = upstream.to_string();
+    let seen = tokio::task::spawn_blocking(move || {
+        let refused = (watch.0)(&upstream, &parts);
+        (refused, parts.swap_remove(0))
+    });
+    let Ok((refused, body)) = seen.await else {
+        return true;
+    };
+    req.body = body;
+    refused
+}
+
 async fn serve_one(mut stream: TcpStream, state: &SharedState) {
     let t0 = Instant::now();
     let ts_ms = now_ms();
-    let req = match read_http_request(&mut stream).await {
+    let mut req = match read_http_request(&mut stream).await {
         Ok(r) => r,
         Err((status, why)) => {
             let resp_bytes = write_error(&mut stream, status, why).await;
@@ -1094,7 +1156,8 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
     };
 
     let req_bytes = req.body.len();
-    let (tok, upstream_name, raw_sub_path, query) = match split_proxy_target(&req.target) {
+    let target = std::mem::take(&mut req.target);
+    let (tok, upstream_name, raw_sub_path, query) = match split_proxy_target(&target) {
         Ok(parts) => parts,
         Err(why) => {
             let status = if why == "missing_capability_token" {
@@ -1186,6 +1249,23 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
             resp_bytes,
             duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
             denied: Some("path_not_allowed".into()),
+            attested: None,
+        });
+        return;
+    }
+
+    if watch_refuses(state, up, upstream_name, &clean_path, query, &mut req).await {
+        let resp_bytes = write_error(&mut stream, 403, "request_refused").await;
+        state.record(EgressLogEntry {
+            ts_ms,
+            upstream: upstream_name.to_string(),
+            method: req.method,
+            path: "-".into(),
+            status: 403,
+            req_bytes,
+            resp_bytes,
+            duration_ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
+            denied: Some("canary_in_request".into()),
             attested: None,
         });
         return;
@@ -1679,6 +1759,7 @@ mod tests {
         let log_path = dir.join("egress.jsonl");
 
         let state = SharedState {
+            watch: OnceLock::new(),
             token_hash: blake3::hash(b"tok"),
             upstreams: BTreeMap::new(),
             log_file: Some(log_path.clone()),
@@ -2025,6 +2106,7 @@ mod tests {
                 },
             )]);
             let state = Arc::new(SharedState {
+                watch: OnceLock::new(),
                 token_hash: blake3::hash(b"tok"),
                 upstreams: prepared,
                 log_file: None,

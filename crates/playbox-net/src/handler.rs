@@ -1702,9 +1702,20 @@ impl RoomHandler {
         }
         let short: String = from.to_string().chars().take(16).collect();
         let reference = format!("refs/playbox/members/{short}/{branch}");
-        let head =
-            playbox_git::bundle_import(&repo, bundle, &format!("refs/heads/{branch}"), &reference)
-                .await?;
+        let mut check = match &self.canaries {
+            Some(c) => Some(c.push_check(&from.to_string())?),
+            None => None,
+        };
+        let head = playbox_git::bundle_import_checked(
+            &repo,
+            bundle,
+            &format!("refs/heads/{branch}"),
+            &reference,
+            check
+                .as_mut()
+                .map(|c| c as &mut dyn playbox_git::ObjectCheck),
+        )
+        .await?;
         Ok(wire::task(
             TaskState::Completed,
             None,
@@ -1790,6 +1801,7 @@ impl RoomHandler {
     ) -> Result<Task> {
         let member = from.to_string();
         spec.canary = self.canaries.as_ref().map(|c| c.plant(&member));
+        spec.request_watch = self.canaries.as_ref().map(|c| c.request_watch(&member));
         let runner = self
             .cfg
             .runner

@@ -4,13 +4,19 @@ use playbox_net::{
     HostConfig, Transport,
 };
 use playbox_runner::{
-    find_helper, runner_by_name, Isolation, ProcessRunner, Runner, TaskOutput, TaskSpec,
+    egress::{EgressConfig, EgressUpstream, Proxy},
+    find_helper, runner_by_name,
+    secrets::SecretStore,
+    Isolation, ProcessRunner, Runner, TaskOutput, TaskSpec,
 };
 use serde_json::Value;
 use std::{
+    io::{Read, Write},
+    net::TcpListener,
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     process::Command,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -239,4 +245,284 @@ async fn a_room_that_could_not_plant_or_trace_does_not_start() {
     .await;
     assert!(format!("{:#}", r.err().unwrap()).contains("state directory"));
     let _ = std::fs::remove_dir_all(&work);
+}
+
+fn upstream(name: &str) -> (EgressConfig, SecretStore, Arc<Mutex<Vec<String>>>, PathBuf) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for mut s in l.incoming().flatten() {
+            let _ = s.set_read_timeout(Some(Duration::from_millis(300)));
+            let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+            while let Ok(n @ 1..) = s.read(&mut buf) {
+                got.extend_from_slice(&buf[..n]);
+            }
+            log.lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&got).into_owned());
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        }
+    });
+    let d = std::env::temp_dir().join(format!("pbx-canary-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::DirBuilder::new().mode(0o700).create(&d).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(d.join("model_key"))
+        .unwrap()
+        .write_all(b"pbtest-model-key")
+        .unwrap();
+    let cfg = EgressConfig {
+        upstreams: vec![EgressUpstream {
+            name: "model".into(),
+            base: format!("http://127.0.0.1:{port}"),
+            auth_header: "x-api-key".into(),
+            auth_prefix: String::new(),
+            secret: "model_key".into(),
+            allow_paths: vec!["/v1/*".into()],
+            pass_headers: vec!["user-agent".into()],
+            extra_headers: Default::default(),
+            env_var: None,
+            insecure_http: true,
+            allow_private: false,
+            attest: None,
+        }],
+        log_file: Some(d.join("egress.jsonl")),
+        max_log_bytes: None,
+        membrane: None,
+    };
+    (cfg, SecretStore::new(d.clone()), seen, d)
+}
+
+struct Sender(EgressConfig, SecretStore);
+
+#[async_trait]
+impl Runner for Sender {
+    fn name(&self) -> &'static str {
+        "sender"
+    }
+    fn isolation(&self) -> Isolation {
+        Isolation::MicroVm
+    }
+    fn plants_canaries(&self) -> bool {
+        true
+    }
+    async fn run(&self, spec: &TaskSpec, _: &Path) -> anyhow::Result<TaskOutput> {
+        let own = spec.canary.clone().expect("the host plants a canary").value;
+        let proxy = Proxy::start(&self.0, &self.1, &spec.egress).await?;
+        proxy.watch_requests(spec.request_watch.clone().expect("the host watches"));
+        let part = |i: usize| spec.cmd[i].replace("CANARY", &own);
+        let reply = reqwest::Client::new()
+            .post(format!("{}{}", proxy.base_url("model"), part(0)))
+            .header("user-agent", part(1))
+            .body(part(2))
+            .send()
+            .await?;
+        Ok(TaskOutput {
+            exit_code: Some(0),
+            timed_out: false,
+            stdout: format!("{} {}", reply.status().as_u16(), reply.text().await?),
+            stderr: String::new(),
+            policy_digest: None,
+            secrets_used: Vec::new(),
+        })
+    }
+}
+
+fn egress_cfg(repo: &Path, runner: Arc<dyn Runner>) -> HostConfig {
+    let mut c = cfg(repo, runner);
+    c.limits.allowed_egress = vec!["model".into()];
+    c
+}
+
+async fn send(c: &Client, cmd: &[&str]) -> String {
+    let spec = TaskSpec {
+        egress: vec!["model".into()],
+        timeout_secs: 60,
+        mem_mib: 256,
+        ..TaskSpec::new(cmd)
+    };
+    c.run_task("main", spec).await.unwrap().1.stdout
+}
+
+// REQ: BOX-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+#[tokio::test]
+async fn a_request_holding_any_members_canary_never_reaches_the_upstream() {
+    let (egress, secrets, seen, up_dir) = upstream("send-up");
+    let (state, work) = (dir("send-state"), repo("send-repo"));
+    let host = Host::open(
+        &state,
+        Transport::Local,
+        egress_cfg(&work, Arc::new(Sender(egress, secrets))),
+    )
+    .await
+    .unwrap();
+    let log = state.join("audit.log");
+    let (ann, bob) = (member(&host).await, member(&host).await);
+
+    let long = format!("{{\"content\":\"{}\"}}", "word ".repeat(40_000));
+    assert_eq!(send(&ann, &["/v1/x?a=1", "ua", &long]).await, "200 ok");
+    let got = seen.lock().unwrap().pop().unwrap();
+    assert!(got.starts_with("POST /v1/x?a=1 "), "{}", &got[..60]);
+    assert!(got.ends_with(&long), "the body arrives unchanged");
+    assert!(events(&log, "canary_seen").is_empty());
+
+    let key = load_seed_hex(&state.join(canary::KEY_FILE)).unwrap();
+    let a = canary::token(&key, &ann.id().to_string());
+    for cmd in [
+        ["/v1/x", "ua", "{\"content\":\"CANARY\"}"],
+        ["/v1/CANARY", "ua", ""],
+        ["/v1/x?q=CANARY", "ua", ""],
+        ["/v1/x", "CANARY", ""],
+    ] {
+        let out = send(&ann, &cmd).await;
+        assert!(out.starts_with("403 ") && !out.contains("canary"), "{out}");
+    }
+    let out = send(&bob, &["/v1/x", "ua", &a]).await;
+    assert!(out.starts_with("403 "), "{out}");
+    assert!(seen.lock().unwrap().is_empty());
+
+    let found = events(&log, "canary_seen");
+    assert_eq!(found.len(), 5, "{found:?}");
+    let last = found.last().unwrap();
+    assert_eq!(last["member"], ann.id().to_string().as_str());
+    assert_eq!(last["seen_from"], bob.id().to_string().as_str());
+    assert_eq!(last["place"], "a request to model");
+    assert_eq!(last["blocked"], true);
+    let sent = std::fs::read_to_string(up_dir.join("egress.jsonl")).unwrap();
+    assert_eq!(sent.matches("canary_in_request").count(), 5, "{sent}");
+    assert!(!sent.contains(&a));
+
+    host.shutdown().await.unwrap();
+    for d in [state, work, up_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+// REQ: BOX-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn a_real_microvm_cannot_send_its_canary_to_the_upstream() {
+    let docker = Command::new("docker").arg("info").output();
+    if find_helper().is_err() || !docker.is_ok_and(|o| o.status.success()) {
+        eprintln!("skipping: libkrun helper or docker unavailable");
+        return;
+    }
+    let (egress, secrets, seen, up_dir) = upstream("vm-up");
+    let (state, work) = (dir("vm-send-state"), repo("vm-send-repo"));
+    let runner = playbox_runner::KrunRunner::locate(Default::default())
+        .unwrap()
+        .with_secrets(secrets)
+        .with_egress(egress);
+    let host = Host::open(
+        &state,
+        Transport::Local,
+        egress_cfg(&work, Arc::new(runner)),
+    )
+    .await
+    .unwrap();
+    let ann = member(&host).await;
+    let post = |file: &str| {
+        format!(
+            "wget -q -T 9 -O - --post-file={file} $PLAYBOX_EGRESS_MODEL_URL/v1/x || echo refused"
+        )
+    };
+    assert_eq!(send(&ann, &["sh", "-c", &post("a.txt")]).await.trim(), "ok");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let leak = post(&format!("/run/secrets/{NAME}"));
+    assert_eq!(send(&ann, &["sh", "-c", &leak]).await.trim(), "refused");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let found = events(&state.join("audit.log"), "canary_seen");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["blocked"], true);
+    host.shutdown().await.unwrap();
+    for d in [state, work, up_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+// REQ: BOX-11 https://github.com/Epistetechnician/playbox/blob/main/docs/requirements.md
+#[tokio::test]
+async fn a_push_holding_a_canary_anywhere_in_its_new_history_is_refused() {
+    let (state, work, clones) = (dir("push-state"), repo("push-repo"), dir("push-clones"));
+    let host = Host::open(&state, Transport::Local, cfg(&work, Arc::new(Planter)))
+        .await
+        .unwrap();
+    let log = state.join("audit.log");
+    let (ann, bob) = (member(&host).await, member(&host).await);
+    let a = run(&ann, "read").await.0.stdout;
+    let before = events(&log, "canary_seen").len();
+
+    let commit = |d: &Path, file: &str, text: &str, message: &str| {
+        std::fs::write(d.join(file), text).unwrap();
+        git(d, &["add", "-A"]);
+        git(d, &["commit", "-q", "-m", message]);
+    };
+    let clone = |name: &str| {
+        let d = clones.join(name);
+        git(&clones, &["clone", "-q", work.to_str().unwrap(), name]);
+        git(&d, &["config", "user.email", "t@e.com"]);
+        git(&d, &["config", "user.name", "t"]);
+        git(&d, &["checkout", "-q", "-b", name]);
+        d
+    };
+    let big = "filler line\n".repeat(30_000);
+
+    let clean = clone("clean");
+    commit(&clean, "big.txt", &big, "clean");
+    let bundle = playbox_git::bundle_create(&clean, "clean").await.unwrap();
+    bob.push("clean", &bundle).await.unwrap();
+
+    let removed = clone("removed");
+    commit(&removed, "loot", &format!("{big}{a}\n{big}"), "add");
+    git(&removed, &["rm", "-q", "loot"]);
+    git(&removed, &["commit", "-q", "-m", "remove"]);
+    commit(&clone("name"), &format!("x-{a}"), "x", "named");
+    commit(&clone("message"), "x", "x", &format!("see {a}"));
+    for name in ["removed", "name", "message"] {
+        let d = clones.join(name);
+        let bundle = playbox_git::bundle_create(&d, name).await.unwrap();
+        let e = format!("{:#}", bob.push(name, &bundle).await.unwrap_err());
+        assert!(e.contains("refused this push"), "{name}: {e}");
+        assert!(!e.contains("canary") && !e.contains(&a), "{e}");
+    }
+    let found = events(&log, "canary_seen").split_off(before);
+    assert_eq!(found.len(), 3, "{found:?}");
+    for f in &found {
+        assert_eq!(f["member"], ann.id().to_string().as_str());
+        assert_eq!(f["seen_from"], bob.id().to_string().as_str());
+        assert_eq!(
+            (&f["place"], &f["blocked"]),
+            (&"a push".into(), &true.into())
+        );
+    }
+    let refs = git(&work, &["for-each-ref", "--format=%(refname)"]);
+    assert_eq!(refs.matches("refs/playbox/").count(), 1, "{refs}");
+    assert!(refs.contains("/clean"), "{refs}");
+
+    commit(&work, "known", &a, "the owner already has it");
+    let later = clone("later");
+    commit(&later, "y", "y", "on top");
+    let bundle = playbox_git::bundle_create(&later, "later").await.unwrap();
+    bob.push("later", &bundle).await.unwrap();
+
+    host.shutdown().await.unwrap();
+    for d in [state, work, clones] {
+        let _ = std::fs::remove_dir_all(d);
+    }
 }
