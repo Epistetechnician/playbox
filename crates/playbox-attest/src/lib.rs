@@ -84,7 +84,7 @@ pub struct Entry {
     pub model: String,
     #[serde(flatten)]
     pub build: Build,
-    pub trusted: bool,
+    pub is_trusted: bool,
     pub app_name: Option<String>,
     pub status: String,
     pub gpus: usize,
@@ -129,7 +129,7 @@ impl Attested {
     pub fn untrusted(&self) -> BTreeSet<Build> {
         self.entries
             .iter()
-            .filter(|e| !e.trusted)
+            .filter(|e| !e.is_trusted)
             .map(|e| e.build.clone())
             .collect()
     }
@@ -247,7 +247,7 @@ impl Inspector<'_> {
         Ok((
             Entry {
                 model: model.to_string(),
-                trusted: self.policy.trust.contains(&build),
+                is_trusted: self.policy.trust.contains(&build),
                 build,
                 app_name: e.app_name(),
                 status: cpu.status,

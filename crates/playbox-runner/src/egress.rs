@@ -206,22 +206,34 @@ impl EgressConfig {
             bail!("max_log_bytes must be positive");
         }
         if let Some(ref m) = self.membrane {
-            if let Some(ref hex) = m.ohttp_gateway_pubkey_hex {
-                crate::ohttp::parse_pubkey_hex(hex)
-                    .context("invalid membrane.ohttp_gateway_pubkey_hex")?;
-                let relay = m.ohttp_relay.as_deref().ok_or_else(|| {
-                    anyhow!(
-                        "membrane.ohttp_gateway_pubkey_hex requires membrane.ohttp_relay to be set"
-                    )
-                })?;
-                let relay_url = url::Url::parse(relay)
-                    .with_context(|| format!("invalid membrane.ohttp_relay URL {relay:?}"))?;
-                if !matches!(relay_url.scheme(), "http" | "https") || relay_url.host_str().is_none()
-                {
+            match (
+                m.ohttp_relay.as_deref(),
+                m.ohttp_gateway_pubkey_hex.as_deref(),
+            ) {
+                (Some(relay), Some(hex)) => {
+                    crate::ohttp::parse_pubkey_hex(hex)
+                        .context("invalid membrane.ohttp_gateway_pubkey_hex")?;
+                    let relay_url = url::Url::parse(relay)
+                        .with_context(|| format!("invalid membrane.ohttp_relay URL {relay:?}"))?;
+                    if !matches!(relay_url.scheme(), "http" | "https")
+                        || relay_url.host_str().is_none()
+                    {
+                        bail!(
+                            "membrane.ohttp_relay must be an http:// or https:// URL with a host (got {relay:?})"
+                        );
+                    }
+                }
+                (Some(_), None) => {
                     bail!(
-                        "membrane.ohttp_relay must be an http:// or https:// URL with a host (got {relay:?})"
+                        "membrane.ohttp_relay requires membrane.ohttp_gateway_pubkey_hex to be set"
                     );
                 }
+                (None, Some(_)) => {
+                    bail!(
+                        "membrane.ohttp_gateway_pubkey_hex requires membrane.ohttp_relay to be set"
+                    );
+                }
+                (None, None) => {}
             }
         }
         let mut seen = BTreeSet::new();
@@ -1273,14 +1285,36 @@ async fn serve_one(mut stream: TcpStream, state: &SharedState) {
                 }
             }
             if let Some(ref relay) = plan.ohttp_relay {
+                let pk = match plan
+                    .ohttp_gateway_pubkey_hex
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("missing gateway key"))
+                    .and_then(crate::ohttp::parse_pubkey_hex)
+                {
+                    Ok(pk) => pk,
+                    Err(_) => {
+                        let resp_bytes =
+                            write_error(&mut stream, 502, "ohttp_gateway_key_invalid").await;
+                        state.record(EgressLogEntry {
+                            ts_ms,
+                            upstream: upstream_name.to_string(),
+                            method: req.method,
+                            path: clean_path,
+                            status: 502,
+                            req_bytes,
+                            resp_bytes,
+                            duration_ms: u64::try_from(t0.elapsed().as_millis())
+                                .unwrap_or(u64::MAX),
+                            denied: Some("ohttp_gateway_key_invalid".into()),
+                            attested: None,
+                        });
+                        return;
+                    }
+                };
                 if let Ok(hv) = HeaderValue::from_str(relay) {
                     out_headers.insert(HeaderName::from_static("x-playbox-ohttp-relay"), hv);
                 }
-                if let Some(ref pubkey_hex) = plan.ohttp_gateway_pubkey_hex {
-                    if let Ok(pk) = crate::ohttp::parse_pubkey_hex(pubkey_hex) {
-                        ohttp_dispatch = Some((relay.clone(), pk, plan.pad_to_bucket_bytes));
-                    }
-                }
+                ohttp_dispatch = Some((relay.clone(), pk, plan.pad_to_bucket_bytes));
             }
         }
     }
@@ -1854,7 +1888,7 @@ mod tests {
                 cost_per_request_millibits: 1_000,
                 pad_to_bucket_bytes: 4096,
                 max_jitter_ms: 5,
-                ohttp_relay: Some("https://relay.ohttp.sovereign.local".into()),
+                ohttp_relay: None,
                 ohttp_gateway_pubkey_hex: None,
             }),
         };
@@ -1910,10 +1944,6 @@ mod tests {
                 .parse()
                 .unwrap();
             assert!(pad > 0 && pad < 4096);
-            assert_eq!(
-                find_hdr(hdrs, "x-playbox-ohttp-relay").as_deref(),
-                Some("https://relay.ohttp.sovereign.local")
-            );
         }
 
         let tel = proxy.membrane_telemetry().unwrap();
@@ -1922,6 +1952,117 @@ mod tests {
         assert_eq!(tel.total_requests, 3);
         assert!(tel.total_pad_bytes > 0);
 
+        let _ = std::fs::remove_dir_all(&sec_dir);
+    }
+
+    #[tokio::test]
+    async fn ohttp_relay_without_valid_gateway_key_fails_closed() {
+        let sec_dir = std::env::temp_dir().join(format!(
+            "playbox-ohttp-failclosed-{}",
+            random_hex_16().unwrap()
+        ));
+        std::fs::create_dir_all(&sec_dir).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&sec_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let tok_path = sec_dir.join("llm_tok");
+        std::fs::write(&tok_path, "pbx-secret-must-not-leak\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tok_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let secrets = SecretStore::new(sec_dir.clone());
+
+        let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let up_port = upstream.local_addr().unwrap().port();
+        let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hits_bg = Arc::clone(&hits);
+        tokio::spawn(async move {
+            while let Ok((_s, _)) = upstream.accept().await {
+                hits_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        });
+
+        for bad_key in [None, Some("not-a-valid-key".to_string())] {
+            let preset = EgressUpstream::aiproxy_preset(
+                "llm",
+                format!("http://127.0.0.1:{up_port}"),
+                "llm_tok",
+            );
+            let cfg = EgressConfig {
+                upstreams: vec![preset],
+                log_file: None,
+                max_log_bytes: None,
+                membrane: Some(crate::membrane::MembraneEgressConfig {
+                    budget_millibits_per_epoch: 16_000,
+                    cost_per_request_millibits: 1_000,
+                    pad_to_bucket_bytes: 4096,
+                    max_jitter_ms: 0,
+                    ohttp_relay: Some("https://relay.ohttp.invalid".into()),
+                    ohttp_gateway_pubkey_hex: bad_key.clone(),
+                }),
+            };
+            assert!(cfg.validate().is_err());
+            assert!(Proxy::start(&cfg, &secrets, &["llm".to_string()])
+                .await
+                .is_err());
+
+            let prepared = BTreeMap::from([(
+                "llm".to_string(),
+                PreparedUpstream {
+                    base_url: url::Url::parse(&format!("http://127.0.0.1:{up_port}")).unwrap(),
+                    base_prefix: String::new(),
+                    client: reqwest::Client::new(),
+                    auth_header: HeaderName::from_static("authorization"),
+                    auth_value: HeaderValue::from_static("Bearer pbx-secret-must-not-leak"),
+                    extra_headers: Vec::new(),
+                    allow_paths: vec!["/v1/messages".into()],
+                    pass_headers: BTreeSet::new(),
+                    attested: None,
+                },
+            )]);
+            let state = Arc::new(SharedState {
+                token_hash: blake3::hash(b"tok"),
+                upstreams: prepared,
+                log_file: None,
+                max_log_bytes: DEFAULT_MAX_LOG_BYTES,
+                file_mu: Mutex::new(()),
+                entries: Mutex::new(VecDeque::new()),
+                dropped_entries: AtomicU64::new(0),
+                sem: Semaphore::new(MAX_CONCURRENT),
+                arc_maverick: None,
+                membrane: Some(Mutex::new(crate::membrane::EgressMembrane::new(
+                    cfg.membrane.unwrap(),
+                    [7u8; 32],
+                ))),
+            });
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (s, _) = listener.accept().await.unwrap();
+                serve_one(s, &state).await;
+            });
+            let mut client = TcpStream::connect(addr).await.unwrap();
+            client
+                .write_all(
+                    b"POST /t/tok/llm/v1/messages HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                )
+                .await
+                .unwrap();
+            let mut resp = Vec::new();
+            tokio::io::AsyncReadExt::read_to_end(&mut client, &mut resp)
+                .await
+                .unwrap();
+            server.await.unwrap();
+            let resp_text = String::from_utf8_lossy(&resp);
+            assert!(resp_text.starts_with("HTTP/1.1 502 "));
+            assert!(resp_text.contains("ohttp_gateway_key_invalid"));
+        }
+
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
         let _ = std::fs::remove_dir_all(&sec_dir);
     }
 }

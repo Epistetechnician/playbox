@@ -1,4 +1,4 @@
-//! Hybrid X25519 + ML-KEM-768 group ratchet per [RFC 9420](https://www.rfc-editor.org/rfc/rfc9420) and [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final).
+//! Two-party hybrid X25519 + ML-KEM-768 epoch ratchet (not a multi-party RFC 9420 MLS group protocol).
 
 use fips203::ml_kem_768;
 use fips203::traits::{Decaps, Encaps, KeyGen, SerDes};
@@ -25,8 +25,32 @@ pub enum PqMlsError {
     EpochMismatch { expected: u64, got: u64 },
     #[error("message replay or out-of-order sequence: got {got}, expected >= {min_expected}")]
     ReplaySequence { min_expected: u64, got: u64 },
+    #[error("non-contributory X25519 shared secret")]
+    NonContributoryX25519,
     #[error("authenticated decryption tag mismatch (ciphertext tampered or wrong key)")]
     MacMismatch,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Initiator,
+    Responder,
+}
+
+impl Role {
+    const fn tag(self) -> u8 {
+        match self {
+            Self::Initiator => 0,
+            Self::Responder => 1,
+        }
+    }
+
+    const fn peer(self) -> Self {
+        match self {
+            Self::Initiator => Self::Responder,
+            Self::Responder => Self::Initiator,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -93,6 +117,8 @@ pub struct GroupCiphertext {
 pub struct PqMlsGroupState {
     #[zeroize(skip)]
     room_id: String,
+    #[zeroize(skip)]
+    role: Role,
     epoch: u64,
     epoch_secret: [u8; 32],
     send_seq: u64,
@@ -101,7 +127,7 @@ pub struct PqMlsGroupState {
 
 impl PqMlsGroupState {
     #[must_use]
-    pub fn new(room_id: impl Into<String>, genesis_seed: &[u8; 32]) -> Self {
+    pub fn new(room_id: impl Into<String>, genesis_seed: &[u8; 32], role: Role) -> Self {
         let room_id = room_id.into();
         let mut h = blake3::Hasher::new_derive_key(DOMAIN_EPOCH_INIT);
         h.update(room_id.as_bytes());
@@ -109,6 +135,7 @@ impl PqMlsGroupState {
         let epoch_secret = *h.finalize().as_bytes();
         Self {
             room_id,
+            role,
             epoch: 0,
             epoch_secret,
             send_seq: 0,
@@ -147,7 +174,11 @@ impl PqMlsGroupState {
         eph_bytes.zeroize();
         let sender_x25519_pk = X25519PublicKey::from(&eph_sk).to_bytes();
         let recip_x_pk = X25519PublicKey::from(recipient.x25519_pk);
-        let mut x_ss = eph_sk.diffie_hellman(&recip_x_pk).to_bytes();
+        let dh = eph_sk.diffie_hellman(&recip_x_pk);
+        if !dh.was_contributory() {
+            return Err(PqMlsError::NonContributoryX25519);
+        }
+        let mut x_ss = dh.to_bytes();
 
         let ek_arr: [u8; ml_kem_768::EK_LEN] = recipient
             .mlkem768_ek
@@ -195,7 +226,11 @@ impl PqMlsGroupState {
         }
 
         let sender_x_pk = X25519PublicKey::from(commit.sender_x25519_pk);
-        let mut x_ss = my_keys.x25519_sk.diffie_hellman(&sender_x_pk).to_bytes();
+        let dh = my_keys.x25519_sk.diffie_hellman(&sender_x_pk);
+        if !dh.was_contributory() {
+            return Err(PqMlsError::NonContributoryX25519);
+        }
+        let mut x_ss = dh.to_bytes();
 
         let ct_arr: [u8; ml_kem_768::CT_LEN] = commit
             .mlkem768_ct
@@ -269,23 +304,26 @@ impl PqMlsGroupState {
         *h.finalize().as_bytes()
     }
 
-    fn message_key(&self, seq: u64) -> [u8; 32] {
+    fn message_key(&self, role: Role, seq: u64) -> [u8; 32] {
         let mut h = blake3::Hasher::new_derive_key(DOMAIN_MSG_KEY);
         h.update(&self.epoch_secret);
         h.update(&self.epoch.to_le_bytes());
+        h.update(&[role.tag()]);
         h.update(&seq.to_le_bytes());
         *h.finalize().as_bytes()
     }
 
-    fn message_tag(&self, seq: u64, ciphertext: &[u8]) -> [u8; 32] {
+    fn message_tag(&self, role: Role, seq: u64, ciphertext: &[u8]) -> [u8; 32] {
         let mut mac_key_h = blake3::Hasher::new_derive_key(DOMAIN_MSG_MAC);
         mac_key_h.update(&self.epoch_secret);
         mac_key_h.update(&self.epoch.to_le_bytes());
+        mac_key_h.update(&[role.tag()]);
         let mac_key = *mac_key_h.finalize().as_bytes();
 
         let mut h = blake3::Hasher::new_keyed(&mac_key);
         h.update(self.room_id.as_bytes());
         h.update(&self.epoch.to_le_bytes());
+        h.update(&[role.tag()]);
         h.update(&seq.to_le_bytes());
         h.update(ciphertext);
         *h.finalize().as_bytes()
@@ -295,7 +333,7 @@ impl PqMlsGroupState {
     pub fn seal(&mut self, plaintext: &[u8]) -> GroupCiphertext {
         let seq = self.send_seq;
         self.send_seq += 1;
-        let mut key = self.message_key(seq);
+        let mut key = self.message_key(self.role, seq);
         let mut ciphertext = vec![0u8; plaintext.len()];
         let mut xof = blake3::Hasher::new_keyed(&key);
         xof.update(&seq.to_le_bytes());
@@ -305,7 +343,7 @@ impl PqMlsGroupState {
             *c ^= p;
         }
         key.zeroize();
-        let tag = self.message_tag(seq, &ciphertext);
+        let tag = self.message_tag(self.role, seq, &ciphertext);
         GroupCiphertext {
             epoch: self.epoch,
             seq,
@@ -327,12 +365,12 @@ impl PqMlsGroupState {
                 got: frame.seq,
             });
         }
-        let expected_tag = self.message_tag(frame.seq, &frame.ciphertext);
+        let expected_tag = self.message_tag(self.role.peer(), frame.seq, &frame.ciphertext);
         if !ct_eq_32(&expected_tag, &frame.tag) {
             return Err(PqMlsError::MacMismatch);
         }
 
-        let mut key = self.message_key(frame.seq);
+        let mut key = self.message_key(self.role.peer(), frame.seq);
         let mut plaintext = vec![0u8; frame.ciphertext.len()];
         let mut xof = blake3::Hasher::new_keyed(&key);
         xof.update(&frame.seq.to_le_bytes());
@@ -362,8 +400,8 @@ mod tests {
     #[test]
     fn hybrid_x25519_mlkem768_ratchet_roundtrip_forward_secrecy_and_tamper_rejection() {
         let genesis = [0xA5u8; 32];
-        let mut alice = PqMlsGroupState::new("room-sovereign-01", &genesis);
-        let mut bob = PqMlsGroupState::new("room-sovereign-01", &genesis);
+        let mut alice = PqMlsGroupState::new("room-sovereign-01", &genesis, Role::Initiator);
+        let mut bob = PqMlsGroupState::new("room-sovereign-01", &genesis, Role::Responder);
         let bob_keys = MemberKeyPair::generate("bob-agent").unwrap();
 
         let ct0 = alice.seal(b"epoch-0-genesis-msg");
@@ -403,5 +441,47 @@ mod tests {
         let mut tampered = alice.seal(b"epoch-1-tamper-target");
         tampered.ciphertext[0] ^= 0x80;
         assert_eq!(bob.open(&tampered), Err(PqMlsError::MacMismatch));
+    }
+
+    #[test]
+    fn bidirectional_seal_uses_distinct_keystreams_and_rejects_reflection() {
+        let genesis = [0x5Au8; 32];
+        let mut alice = PqMlsGroupState::new("room-dir", &genesis, Role::Initiator);
+        let mut bob = PqMlsGroupState::new("room-dir", &genesis, Role::Responder);
+
+        let ct_a = alice.seal(b"same-plaintext-seq-0");
+        let ct_b = bob.seal(b"same-plaintext-seq-0");
+        assert_ne!(ct_a.ciphertext, ct_b.ciphertext);
+        assert_ne!(ct_a.tag, ct_b.tag);
+        assert_eq!(alice.open(&ct_a), Err(PqMlsError::MacMismatch));
+        assert_eq!(bob.open(&ct_b), Err(PqMlsError::MacMismatch));
+        assert_eq!(bob.open(&ct_a).unwrap(), b"same-plaintext-seq-0");
+        assert_eq!(alice.open(&ct_b).unwrap(), b"same-plaintext-seq-0");
+    }
+
+    #[test]
+    fn ratchet_rejects_low_order_x25519_public_key() {
+        let genesis = [0x3Cu8; 32];
+        let mut alice = PqMlsGroupState::new("room-low-order", &genesis, Role::Initiator);
+        let mut bob = PqMlsGroupState::new("room-low-order", &genesis, Role::Responder);
+        let bob_keys = MemberKeyPair::generate("bob").unwrap();
+
+        let mut bad_pkg = bob_keys.public_package();
+        bad_pkg.x25519_pk = [0u8; 32];
+        assert_eq!(
+            alice.commit_hybrid_ratchet(&bad_pkg),
+            Err(PqMlsError::NonContributoryX25519)
+        );
+        assert_eq!(alice.epoch(), 0);
+
+        let mut bad_commit = alice
+            .commit_hybrid_ratchet(&bob_keys.public_package())
+            .unwrap();
+        bad_commit.sender_x25519_pk = [0u8; 32];
+        assert_eq!(
+            bob.apply_hybrid_ratchet(&bob_keys, &bad_commit),
+            Err(PqMlsError::NonContributoryX25519)
+        );
+        assert_eq!(bob.epoch(), 0);
     }
 }

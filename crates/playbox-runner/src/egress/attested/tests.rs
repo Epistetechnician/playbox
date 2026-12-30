@@ -160,7 +160,7 @@ impl Source for Fake {
                     compose: "0".repeat(64),
                     os: format!("tdx:{}", "0".repeat(64)),
                 },
-                trusted: self.trusted,
+                is_trusted: self.trusted,
                 app_name: None,
                 status: "test".into(),
                 gpus: 1,

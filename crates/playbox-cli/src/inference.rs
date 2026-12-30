@@ -108,7 +108,7 @@ fn show(seen: &Attested, r: &Recording, json: bool) -> Result<()> {
             "\n{} for {}{}",
             e.build.role.as_str(),
             e.model,
-            if e.trusted { " (trusted)" } else { "" }
+            if e.is_trusted { " (trusted)" } else { "" }
         );
         println!("  software  {}", e.build.compose);
         println!("  system    {}", e.build.os);
