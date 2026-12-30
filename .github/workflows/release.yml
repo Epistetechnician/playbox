@@ -79,6 +79,9 @@ jobs:
           PLAYBOX_RELEASE_KEY: ${{ secrets.PLAYBOX_RELEASE_KEY }}
           PLAYBOX_RELEASE_PQ_KEY: ${{ secrets.PLAYBOX_RELEASE_PQ_KEY }}
           PLAYBOX_RELEASE_HASH_KEY: ${{ secrets.PLAYBOX_RELEASE_HASH_KEY }}
+          ED_PUB: ${{ vars.PLAYBOX_RELEASE_PUBKEY }}
+          PQ_PUB: ${{ vars.PLAYBOX_RELEASE_PQ_PUBKEY }}
+          HASH_PUB: ${{ vars.PLAYBOX_RELEASE_HASH_PUBKEY }}
         run: |
           tar -czf dist/playbox-hub.tar.gz --exclude='.*' --exclude=__pycache__ --exclude='*.pyc' --exclude='ui/tests' --exclude='ui/e2e.py' --exclude='ui/service' ui     # the dashboard, for the installer's --join / --hub
           cargo install cargo-cyclonedx --locked --version 0.5.7 >/dev/null
@@ -103,6 +106,7 @@ jobs:
             exit 1
           fi
           cargo run --release -q -p playbox-cli -- release sign dist/SHA256SUMS
+          cargo run --release -q -p playbox-cli -- release verify dist/SHA256SUMS --pubkey "${ED_PUB%%$'\n'*}" --pq-pubkey "${PQ_PUB%%$'\n'*}" --hash-pubkey "${HASH_PUB%%$'\n'*}"
       - name: Attest provenance
         # A signed statement that these exact files were built by this workflow from this commit; `gh attestation verify FILE -R Epistetechnician/playbox`
         uses: actions/attest-build-provenance@v4
