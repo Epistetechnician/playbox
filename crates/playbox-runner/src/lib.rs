@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{os::unix::fs::MetadataExt, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncReadExt, process::Command};
 
+pub mod capabilities;
 #[cfg(target_os = "linux")]
 pub mod cgroup;
 #[cfg(target_os = "linux")]
@@ -276,6 +277,9 @@ pub trait Runner: Send + Sync {
     fn name(&self) -> &'static str;
     /// The isolation this backend provides when it works. Backends must not overstate it.
     fn isolation(&self) -> Isolation;
+    fn capabilities(&self) -> capabilities::Capabilities {
+        capabilities::Capabilities::unknown(self.name())
+    }
     /// Check the backend can actually run tasks (daemon up, KVM present...). Called when a host
     /// starts; an error stops the host rather than letting tasks fail or fall back later.
     async fn preflight(&self) -> Result<()> {
@@ -374,13 +378,29 @@ impl RunnerOptions {
     pub fn from_env() -> Self {
         let on = std::env::var("PLAYBOX_CONFINE")
             .is_ok_and(|v| matches!(v.as_str(), "on" | "1" | "true"));
-        let level = std::env::var("PLAYBOX_CONFINE_NET")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or_default();
+        let level = match std::env::var("PLAYBOX_CONFINE_NET") {
+            Ok(v) if !v.is_empty() => v.parse().unwrap_or_else(|e| {
+                eprintln!(
+                    "playbox: ignoring invalid PLAYBOX_CONFINE_NET={v:?} (defaulting to none): {e}"
+                );
+                netpolicy::Level::default()
+            }),
+            _ => netpolicy::Level::default(),
+        };
         let seccomp = std::env::var("PLAYBOX_CONFINE_SECCOMP").map_or(true, |v| v != "off");
-        let egress = std::env::var_os("PLAYBOX_EGRESS_FILE")
-            .and_then(|p| egress::EgressConfig::load(Path::new(&p)).ok());
+        let egress = std::env::var_os("PLAYBOX_EGRESS_FILE").and_then(|p| {
+            let path = Path::new(&p);
+            match egress::EgressConfig::load(path) {
+                Ok(cfg) => Some(cfg),
+                Err(e) => {
+                    eprintln!(
+                        "playbox: ignoring invalid PLAYBOX_EGRESS_FILE={}: {e:#}",
+                        path.display()
+                    );
+                    None
+                }
+            }
+        });
         Self {
             confine: on.then_some((level, seccomp)),
             egress,
@@ -573,7 +593,7 @@ pub async fn run_session_with_quota(
     }
 }
 
-fn check_spec(spec: &TaskSpec) -> Result<()> {
+fn check_spec_fields(spec: &TaskSpec) -> Result<()> {
     if spec.cmd.is_empty() {
         bail!("empty command");
     }
@@ -586,22 +606,33 @@ fn check_spec(spec: &TaskSpec) -> Result<()> {
     if spec.timeout_secs == 0 {
         bail!("timeout_secs must be greater than zero");
     }
-    if !spec.allowed_hosts.is_empty() {
-        bail!("this runner cannot limit a task to specific hosts; use the openshell runner or a confined libkrun host");
-    }
-    if !spec.secrets.is_empty() {
-        bail!("this runner cannot hand secrets to a task");
-    }
-    if spec.canary.is_some() {
-        bail!("this runner cannot plant a canary");
-    }
-    if !spec.egress.is_empty() {
-        bail!("this runner cannot proxy model API egress for a task; use the libkrun or openshell runner with --egress");
-    }
     if spec.image.starts_with('-') || spec.image.contains(char::is_whitespace) {
         bail!("invalid image name");
     }
     Ok(())
+}
+
+pub(crate) fn check_run(
+    caps: &capabilities::Capabilities,
+    spec: &TaskSpec,
+    mounts: &[Mount],
+) -> Result<()> {
+    check_spec_fields(spec)?;
+    let mut reqs = capabilities::requirements_for(spec);
+    if !mounts.is_empty() {
+        reqs.push(capabilities::Requirement::HostMounts);
+    }
+    capabilities::check(caps, &reqs)?;
+    Ok(())
+}
+
+#[cfg(test)]
+fn check_spec(spec: &TaskSpec) -> Result<()> {
+    check_run(
+        &capabilities::Capabilities::unknown("this runner"),
+        spec,
+        &[],
+    )
 }
 
 async fn read_capped<R: tokio::io::AsyncRead + Unpin>(mut r: R) -> String {
@@ -654,6 +685,7 @@ async fn run_child(mut cmd: Command, timeout: Duration) -> Result<(TaskOutput, b
 pub struct DockerRunner {
     policy: SandboxPolicy,
     secrets: secrets::SecretStore,
+    missing_limits: std::sync::OnceLock<Vec<&'static str>>,
 }
 
 impl Default for DockerRunner {
@@ -668,6 +700,7 @@ impl DockerRunner {
         Self {
             policy,
             secrets: secrets::SecretStore::from_env(),
+            missing_limits: std::sync::OnceLock::new(),
         }
     }
 
@@ -685,7 +718,16 @@ impl Runner for DockerRunner {
     }
 
     fn attestation(&self) -> String {
-        self.policy.describe()
+        match self.missing_limits.get() {
+            Some(missing) if !missing.is_empty() => {
+                format!(
+                    "{};missing_limits={}",
+                    self.policy.describe(),
+                    missing.join(",")
+                )
+            }
+            _ => self.policy.describe(),
+        }
     }
 
     fn name(&self) -> &'static str {
@@ -694,6 +736,13 @@ impl Runner for DockerRunner {
 
     fn isolation(&self) -> Isolation {
         Isolation::Container
+    }
+
+    fn capabilities(&self) -> capabilities::Capabilities {
+        capabilities::Capabilities::docker(
+            self.missing_limits.get().is_some_and(|m| !m.is_empty())
+                || env_opt_in("PLAYBOX_ALLOW_MISSING_LIMITS"),
+        )
     }
 
     async fn preflight(&self) -> Result<()> {
@@ -723,13 +772,20 @@ impl Runner for DockerRunner {
             .await
             .context("docker info")?;
         let missing = missing_limits(&String::from_utf8_lossy(&info.stdout));
-        if !missing.is_empty() && !env_opt_in("PLAYBOX_ALLOW_MISSING_LIMITS") {
-            bail!(
-                "docker cannot enforce {} on this host, so a task could exceed what its grant allows. \
-                 On a Raspberry Pi add `cgroup_enable=memory cgroup_memory=1` to /boot/firmware/cmdline.txt and reboot; \
-                 otherwise use the libkrun runner. To run anyway, set PLAYBOX_ALLOW_MISSING_LIMITS=1.",
+        if !missing.is_empty() {
+            if !env_opt_in("PLAYBOX_ALLOW_MISSING_LIMITS") {
+                bail!(
+                    "docker cannot enforce {} on this host, so a task could exceed what its grant allows. \
+                     On a Raspberry Pi add `cgroup_enable=memory cgroup_memory=1` to /boot/firmware/cmdline.txt and reboot; \
+                     otherwise use the libkrun runner. To run anyway, set PLAYBOX_ALLOW_MISSING_LIMITS=1.",
+                    missing.join(" and ")
+                );
+            }
+            eprintln!(
+                "playbox: warning: docker cannot enforce {} (allowed by PLAYBOX_ALLOW_MISSING_LIMITS)",
                 missing.join(" and ")
             );
+            let _ = self.missing_limits.set(missing);
         }
         Ok(())
     }
@@ -763,10 +819,7 @@ impl Runner for DockerRunner {
         workspace: &Path,
         mounts: &[Mount],
     ) -> Result<TaskOutput> {
-        let mut plain = spec.clone();
-        plain.secrets.clear();
-        plain.canary = None;
-        check_spec(&plain)?;
+        check_run(&self.capabilities(), spec, mounts)?;
         self.policy.check(spec)?;
         for m in mounts {
             m.check()?;
@@ -881,8 +934,12 @@ impl Runner for ProcessRunner {
         Isolation::None
     }
 
+    fn capabilities(&self) -> capabilities::Capabilities {
+        capabilities::Capabilities::process()
+    }
+
     async fn run(&self, spec: &TaskSpec, workspace: &Path) -> Result<TaskOutput> {
-        check_spec(spec)?;
+        check_run(&self.capabilities(), spec, &[])?;
         let mut cmd = Command::new(&spec.cmd[0]);
         cmd.args(&spec.cmd[1..]).current_dir(workspace);
         Ok(run_child(cmd, Duration::from_secs(spec.timeout_secs))
