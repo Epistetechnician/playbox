@@ -9,6 +9,8 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-30
+
 ### Added
 - `playbox-rooms`: one service that hosts many rooms on a server, opened and closed over a local HTTP API with signed receipts. Members can run Python through Pantheon. See `docs/room-service.md`.
 - Multi-language pinned-commit `AtlasCodeShard` scaling harness (57 Rust/TypeScript/JavaScript/Go repositories) with CUDA/T4 learned-resampler evaluation, strict train/eval file disjointness, PQ-signed shard/adapter verification, explicit online-token versus KV-slot compression metrics, and a T4-adapted L4 v2 ablation runner.
@@ -18,15 +20,22 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 - `playbox up --canary NAME` plants a fake secret in each member's tasks, different for each member, and `playbox canary-trace` names the member whose secret appears in leaked text. The host also logs one it sees in task output, patches, messages or shared memory. See `docs/canaries.md`.
 - Attested inference in `BOX-7`: an egress upstream with `attest` (NEAR AI) sends prompts and the key only to confidential hardware running builds you listed, and gives the task only answers with a valid signed receipt. `playbox inference check` and `playbox inference verify` inspect a provider and saved evidence. See `docs/attested-inference.md`.
 - The `sentinel` check accepts reviewed exceptions from `.github/security/capability-exceptions.json`, each for one file with a reason, and shows the ones a pull request uses as warnings. See `CONTRIBUTING.md`.
+- Work leases, so agents in a room do not take the same task: `playbox lease claim|renew|release|list|close|advance`, and the `playbox_lease_claim`, `playbox_lease_renew`, `playbox_lease_release`, `playbox_leases`, `playbox_space_close` and `playbox_frontier_advance` tools. A lease expires if it is not renewed.
 
 ### Changed
 - **Calls to a capability the owner has not tagged now wait for approval**, including ones that ran unattended before. Keep the old behavior with `--unattended-cap NAME` (or `PLAYBOX_UNATTENDED_CAPS` for rooms hosted through MCP); the audit log records it. See `docs/capabilities.md`.
 - `approve` in the host console and control socket takes the approval id that `calls` prints, not the call id. `deny` takes either.
 - **`req_argv_hash` is now a length-prefixed `playbox/argv/v2` hash.** Grants narrowed with a v1 hash no longer match and must be reissued.
+- Releases carry a third signature, `SHA256SUMS.hash.sig` (SLH-DSA-SHA2-128f), and `playbox update` requires it from this version on. To go back to 0.4.8, use `playbox update --rollback`: `--version 0.4.8` is refused, because that release does not have it.
 
 ### Security
 - The Hermes witness now detects a session log that was rewritten and then appended to, and a deleted `ack.json` while the process is running.
 - The host now removes a task's files even if the task is still writing as it is stopped, broke its `.git` file or locked a directory. Before, they could stay on the host's disk.
+- The Hermes witness no longer treats an MCP tool as read-only because it shares a name with a read-only core tool.
+- Dependency updates for RUSTSEC-2026-0620, 0649, 0650, 0659 and 0682.
+
+### Fixed
+- The Hermes witness no longer keeps a session on hold after the user has replied.
 
 ## [0.4.8] - 2026-11-26
 

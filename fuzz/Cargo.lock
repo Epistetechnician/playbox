@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "custody-core"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -2815,7 +2815,7 @@ dependencies = [
 
 [[package]]
 name = "playbox-core"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "aes",
  "base64 0.23.1",
@@ -2856,7 +2856,7 @@ dependencies = [
 
 [[package]]
 name = "playbox-git"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "anyhow",
  "tokio",
@@ -2864,7 +2864,7 @@ dependencies = [
 
 [[package]]
 name = "playbox-net"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "a2a-lf",
  "anyhow",
@@ -2893,7 +2893,7 @@ dependencies = [
 
 [[package]]
 name = "playbox-runner"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "anyhow",
  "async-trait",
