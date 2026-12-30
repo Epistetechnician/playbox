@@ -12,6 +12,13 @@ hosted by the new one (and the reverse); a release without one stays compatible 
 ### Added
 - In a room started with `--canary`, the host refuses a `BOX-7` egress request or a push that contains any member's canary, and logs whose it was. See `docs/canaries.md`.
 
+### Changed
+- Each runner declares what it can enforce, and a task that asks for something it cannot is refused before it starts, with every missing protection named. See `docs/sandbox-capabilities.md`.
+- Running with `PLAYBOX_ALLOW_MISSING_LIMITS` or `PLAYBOX_ALLOW_UNFILTERED_NETWORK` now prints a warning and is recorded in the attestation. An invalid `PLAYBOX_CONFINE_NET` or `PLAYBOX_EGRESS_FILE` prints a warning instead of being ignored silently.
+
+### Fixed
+- Restarting a host right after it stops no longer fails with "in use by another host" when a task or git command was just starting.
+
 ## [0.4.9] - 2026-12-30
 
 ### Added
