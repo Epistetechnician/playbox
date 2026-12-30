@@ -204,12 +204,21 @@ pub struct Host {
     /// Background scheduler tasks aborted when the host shuts down.
     scheduler_tasks: Vec<tokio::task::JoinHandle<()>>,
     /// Holds the exclusive lock on `<state dir>/host.lock` for as long as the host lives.
-    _dir_lock: Option<std::fs::File>,
+    _dir_lock: Option<DirLock>,
+}
+
+/// Unlocks on drop, because a child process that is just starting can still hold a copy of the open file. https://man7.org/linux/man-pages/man2/flock.2.html
+struct DirLock(std::fs::File);
+
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 /// Take the state directory's exclusive lock, or say that another host has it. The OS drops the lock
 /// when the process exits, so a crashed host never blocks its restart.
-fn lock_dir(dir: &std::path::Path) -> Result<std::fs::File> {
+fn lock_dir(dir: &std::path::Path) -> Result<DirLock> {
     let path = dir.join("host.lock");
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -218,7 +227,7 @@ fn lock_dir(dir: &std::path::Path) -> Result<std::fs::File> {
         .open(&path)
         .with_context(|| format!("opening {}", path.display()))?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(DirLock(file)),
         Err(std::fs::TryLockError::WouldBlock) => bail!(
             "state directory {} is in use by another host",
             dir.display()
@@ -1553,6 +1562,19 @@ fn now_ms_host() -> u64 {
 #[cfg(test)]
 mod standing_tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_lock_is_free_even_while_a_child_holds_a_copy_of_the_file() {
+        let dir = std::env::temp_dir().join(format!("pbx-dir-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = lock_dir(&dir).unwrap();
+        let inherited = lock.0.try_clone().unwrap();
+        assert!(lock_dir(&dir).is_err());
+        drop(lock);
+        assert!(lock_dir(&dir).is_ok());
+        drop(inherited);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn an_expired_grant_has_no_standing() {
