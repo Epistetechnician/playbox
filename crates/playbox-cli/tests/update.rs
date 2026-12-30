@@ -2,6 +2,7 @@
 
 use sha2::{Digest, Sha256};
 use std::io::ErrorKind;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -35,11 +36,26 @@ fn sh(dir: &Path, script: &str) {
     );
 }
 
-fn fresh(name: &str) -> PathBuf {
+struct Scratch(PathBuf);
+
+impl Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn fresh(name: &str) -> Scratch {
     let d = std::env::temp_dir().join(format!("playbox-update-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d
+    Scratch(d)
 }
 
 /// A release directory holding version `v`: a fake `playbox` that reports it, `release.json` and `SHA256SUMS`.
@@ -207,7 +223,8 @@ fn check_reports_and_exits_10_when_newer_and_0_when_current() {
     assert_eq!(v["latest"], "9.9.9");
     assert_eq!(v["protocol"], 1);
 
-    let same = release(&fresh("same"), env!("CARGO_PKG_VERSION"));
+    let same_root = fresh("same");
+    let same = release(&same_root, env!("CARGO_PKG_VERSION"));
     let o = run(&exe, &same, &["--check"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o));
     assert!(text(&o).contains("up to date"));
@@ -266,7 +283,8 @@ fn a_tampered_archive_or_manifest_is_refused_and_nothing_changes() {
     assert!(text(&o).contains("checksum mismatch"), "{}", text(&o));
     assert_eq!(std::fs::read(&exe).unwrap(), before);
 
-    let rel = release(&fresh("tamper2"), "9.9.9");
+    let root2 = fresh("tamper2");
+    let rel = release(&root2, "9.9.9");
     let j = std::fs::read_to_string(rel.join("release.json"))
         .unwrap()
         .replace("the fake release", "something else");
@@ -343,7 +361,8 @@ fn a_signed_release_needs_the_matching_key() {
     let uroot = fresh("unsigned");
     let unsigned = release(&uroot, "9.9.9");
     std::fs::remove_file(unsigned.join("SHA256SUMS.sig")).unwrap();
-    let exe2 = install(&fresh("inst2"));
+    let root2 = fresh("inst2");
+    let exe2 = install(&root2);
     let o = run(&exe2, &unsigned, &[]);
     assert!(!o.status.success());
     assert!(text(&o).contains("not signed"), "{}", text(&o));
@@ -353,14 +372,16 @@ fn a_signed_release_needs_the_matching_key() {
     let mut sums = std::fs::read_to_string(tampered.join("SHA256SUMS")).unwrap();
     sums.push_str("0000  extra\n");
     std::fs::write(tampered.join("SHA256SUMS"), sums).unwrap();
-    let o = run(&install(&fresh("inst3")), &tampered, &[]);
+    let root3 = fresh("inst3");
+    let o = run(&install(&root3), &tampered, &[]);
     assert!(!o.status.success());
     assert!(text(&o).contains("BAD SIGNATURE"), "{}", text(&o));
 }
 
 #[test]
 fn it_never_updates_a_build_directory_binary() {
-    let rel = release(&fresh("builddir"), "9.9.9");
+    let root = fresh("builddir");
+    let rel = release(&root, "9.9.9");
     let o = Command::new(BIN)
         .arg("update")
         .env("PLAYBOX_BASE_URL", format!("file://{}", rel.display()))
@@ -409,7 +430,7 @@ fn prepare_and_check_agree_on_a_fresh_workspace() {
             "--cargo-toml",
             t,
         ])
-        .current_dir(&root)
+        .current_dir(&*root)
         .output()
         .unwrap();
     assert!(p.status.success(), "{}", text(&p));
@@ -444,7 +465,7 @@ fn prepare_and_check_agree_on_a_fresh_workspace() {
             "--cargo-toml",
             t,
         ])
-        .current_dir(&root)
+        .current_dir(&*root)
         .output()
         .unwrap();
     assert!(!again.status.success(), "going backwards is refused");
