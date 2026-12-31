@@ -16,7 +16,7 @@ NEAR AI.
   "auth_prefix": "Bearer ",
   "secret": "near_key",
   "allow_paths": ["/v1/chat/completions"],
-  "attest": { "provider": "nearai", "models": ["moonshotai/kimi-k3.1-pro"], "trust": [] }
+  "attest": { "provider": "nearai", "models": ["z-ai/glm-5.3-flash"], "trust": [] }
 }]
 ```
 
