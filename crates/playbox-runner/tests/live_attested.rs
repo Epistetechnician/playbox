@@ -10,7 +10,7 @@ use std::path::PathBuf;
 #[tokio::test]
 #[ignore = "uses the internet"]
 async fn the_live_service_attests_and_signs() {
-    let model = std::env::var("PLAYBOX_LIVE_MODEL").unwrap_or("moonshotai/kimi-k3.1-pro".into());
+    let model = std::env::var("PLAYBOX_LIVE_MODEL").unwrap_or("z-ai/glm-5.3-flash".into());
     let dir = std::env::temp_dir().join(format!("pb-live-{}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
     let keys = std::env::var("PLAYBOX_LIVE_SECRETS").map(PathBuf::from);
