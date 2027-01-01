@@ -48,7 +48,7 @@ jobs:
           mkdir out
           cp target/${{ matrix.target }}/release/playbox target/${{ matrix.target }}/release/playbox-mcp out/
           tar -czf playbox-${{ matrix.os }}-${{ matrix.arch }}.tar.gz -C out playbox playbox-mcp
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: playbox-${{ matrix.os }}-${{ matrix.arch }}
           path: playbox-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
