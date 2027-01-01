@@ -65,7 +65,7 @@ jobs:
       - name: Checksum
         working-directory: desktop
         run: sha256sum Playbox-linux-x86_64.AppImage | tee Playbox-linux-x86_64.AppImage.sha256
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: Playbox-linux-x86_64
           path: |
@@ -138,7 +138,7 @@ jobs:
         run: |
           ditto -c -k --keepParent target/${{ matrix.triple }}/release/bundle/macos/Playbox.app Playbox-macos-${{ matrix.arch }}.zip
           shasum -a 256 Playbox-macos-${{ matrix.arch }}.zip | tee Playbox-macos-${{ matrix.arch }}.zip.sha256
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: Playbox-macos-${{ matrix.arch }}
           path: |
